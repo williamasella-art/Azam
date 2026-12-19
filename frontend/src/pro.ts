@@ -7,7 +7,7 @@ export type ProEntitlement = {
   active: boolean;
   source: 'none' | 'legacy_trial' | 'google_play';
   phase: 'trial' | 'paid' | 'grace';
-  plan: 'monthly' | 'annual' | null;
+  plan: 'monthly' | 'semiannual' | 'annual' | null;
   expires_at: string | null;
   auto_renew: boolean;
   verified_at: string | null;

@@ -47,15 +47,19 @@ class AzamBillingModule : Module() {
           } else {
             product = details.productDetailsList.firstOrNull { it.productId == "azam_pro" }
             val offers = product?.subscriptionOfferDetails.orEmpty().mapNotNull { offer ->
-              if (offer.basePlanId !in listOf("monthly", "annual")) return@mapNotNull null
+              if (offer.basePlanId !in listOf("monthly", "semiannual", "annual")) return@mapNotNull null
               val phases = offer.pricingPhases.pricingPhaseList
               val price = phases.lastOrNull() ?: return@mapNotNull null
               val trial = phases.firstOrNull { it.priceAmountMicros == 0L }
+              // A paid first phase cheaper than the regular price: a real introductory discount set up in Play.
+              val intro = phases.firstOrNull { it.priceAmountMicros > 0L && it.priceAmountMicros < price.priceAmountMicros }
               mapOf("productId" to "azam_pro", "basePlanId" to offer.basePlanId,
                 "offerId" to offer.offerId, "offerToken" to offer.offerToken,
                 "price" to price.formattedPrice, "priceMicros" to price.priceAmountMicros.toDouble(),
                 "currency" to price.priceCurrencyCode, "period" to price.billingPeriod,
-                "trialDays" to if (trial?.billingPeriod == "P3D") 3 else 0)
+                "trialDays" to if (trial?.billingPeriod == "P3D") 3 else 0,
+                "introPrice" to intro?.formattedPrice, "introPriceMicros" to (intro?.priceAmountMicros?.toDouble() ?: 0.0),
+                "introPeriod" to intro?.billingPeriod, "introCycles" to (intro?.billingCycleCount ?: 0))
             }
             promise.resolve(offers)
           }

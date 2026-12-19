@@ -1,4 +1,5 @@
 import { storage } from './utils/storage';
+import { translate } from './i18n';
 import { cacheDirectory, copyAsync, deleteAsync, documentDirectory, makeDirectoryAsync } from 'expo-file-system/legacy';
 
 export const MAX_CUSTOM_ALARM_AUDIOS = 5;
@@ -29,7 +30,7 @@ export async function discardCustomAlarmAudioDraft(uri: string) {
 
 async function persistRecording(userId: string, uri: string) {
   if (!isRecordingDraft(uri)) return uri; // Existing document recordings stay compatible.
-  if (!documentDirectory) throw new Error('Penyimpanan rekaman belum tersedia.');
+  if (!documentDirectory) throw new Error(translate('ui1.audio.noStorage'));
   const directory = `${documentDirectory}alarm-audio/${encodeURIComponent(userId)}/`;
   const target = `${directory}${uri.slice(uri.lastIndexOf('/') + 1)}`;
   await makeDirectoryAsync(directory, { intermediates: true });
@@ -40,7 +41,7 @@ async function persistRecording(userId: string, uri: string) {
 
 async function writeLibrary(userId: string, audios: CustomAlarmAudio[]) {
   if (!await storage.setItem(libraryKey(userId), audios as any)) {
-    throw new Error('Rekaman belum dapat disimpan. Periksa ruang penyimpanan dan coba lagi.');
+    throw new Error(translate('ui1.audio.saveFail'));
   }
 }
 
@@ -70,10 +71,10 @@ export async function listCustomAlarmAudios(userId: string) {
 
 export async function createCustomAlarmAudio(userId: string, name: string, uri: string) {
   const cleanName = name.trim();
-  if (!cleanName) throw new Error('Beri nama untuk rekaman dzikir.');
-  if (!uri) throw new Error('File rekaman tidak ditemukan.');
+  if (!cleanName) throw new Error(translate('ui1.audio.nameFirst'));
+  if (!uri) throw new Error(translate('ui1.audio.fileMissing'));
   const current = await readLibrary(userId);
-  if (current.length >= MAX_CUSTOM_ALARM_AUDIOS) throw new Error(`Maksimal ${MAX_CUSTOM_ALARM_AUDIOS} audio custom dapat disimpan.`);
+  if (current.length >= MAX_CUSTOM_ALARM_AUDIOS) throw new Error(translate('ui1.audio.max', { n: MAX_CUSTOM_ALARM_AUDIOS }));
   const now = new Date().toISOString();
   const savedUri = await persistRecording(userId, uri);
   const item: CustomAlarmAudio = { id: `custom_audio_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, name: cleanName.slice(0, 60), uri: savedUri, created_at: now, updated_at: now };
@@ -84,11 +85,11 @@ export async function createCustomAlarmAudio(userId: string, name: string, uri: 
 
 export async function updateCustomAlarmAudio(userId: string, id: string, name: string, uri: string) {
   const cleanName = name.trim();
-  if (!cleanName) throw new Error('Beri nama untuk rekaman dzikir.');
-  if (!uri) throw new Error('File rekaman tidak ditemukan.');
+  if (!cleanName) throw new Error(translate('ui1.audio.nameFirst'));
+  if (!uri) throw new Error(translate('ui1.audio.fileMissing'));
   const current = await readLibrary(userId);
   const index = current.findIndex(item => item.id === id);
-  if (index < 0) throw new Error('Rekaman custom tidak ditemukan.');
+  if (index < 0) throw new Error(translate('ui1.audio.notFound'));
   const previousUri = current[index].uri;
   const savedUri = await persistRecording(userId, uri);
   const item = { ...current[index], name: cleanName.slice(0, 60), uri: savedUri, updated_at: new Date().toISOString() };
@@ -116,7 +117,7 @@ export async function getCustomAlarmAudioForAlarm(userId: string, alarmId: strin
   // Keep recordings created by the first local-only implementation playable.
   const legacy = await storage.getItem<any>(legacyKey(userId), {});
   const legacyUri = legacy && typeof legacy === 'object' ? legacy[alarmId] : null;
-  return typeof legacyUri === 'string' ? { id: `legacy_${alarmId}`, name: 'Rekaman custom', uri: legacyUri, created_at: '', updated_at: '' } : null;
+  return typeof legacyUri === 'string' ? { id: `legacy_${alarmId}`, name: translate('ui1.audio.legacyName'), uri: legacyUri, created_at: '', updated_at: '' } : null;
 }
 
 export async function deleteCustomAlarmAudio(userId: string, id: string) {

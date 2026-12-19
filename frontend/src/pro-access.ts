@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { AppState, Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { api } from './api';
+import { translate } from './i18n';
 import { storage } from './utils/storage';
 import { blocker } from '../modules/azam-blocker/src';
 import { NO_PRO, proUserKey, type ProEntitlement } from './pro';
@@ -62,7 +63,7 @@ export function useProAccess(user: { user_id: string } | null) {
   const accept = useCallback(async (value: ProEntitlement, userId: string) => {
     if (owner.current !== userId) return value;
     const serverTime = Date.parse(value.server_time || '');
-    if (!Number.isFinite(serverTime)) throw new Error('Status Pro belum dapat diverifikasi.');
+    if (!Number.isFinite(serverTime)) throw new Error(translate('ui3.pro.unverified'));
     if (latest.current?.userId === userId && serverTime < latest.current.serverTime) return value;
     latest.current = { userId, serverTime };
     clockInvalid = false; lastWall = Date.now();

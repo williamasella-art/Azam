@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { generateKeyPairSync, sign, webcrypto } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import ts from 'typescript';
+import { loadI18n } from './i18n-for-tests.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 function loadTs(relative, mocks = {}) {
@@ -18,7 +19,9 @@ function loadTs(relative, mocks = {}) {
   const module = { exports: {} };
   const requireMock = name => {
     if (name in mocks) return mocks[name];
+    if (/(^|\/)i18n$/.test(name)) return loadI18n();
     if (name === 'react') return {};
+    if (name.startsWith('@/src/')) return loadTs(`src/${name.slice(6)}.ts`, mocks);
     if (name.startsWith('.')) return loadTs(path.relative(root, path.resolve(path.dirname(file), `${name}.ts`)), mocks);
     throw new Error(`Unmocked dependency: ${name}`);
   };
@@ -224,4 +227,12 @@ test('old native builds without proof validation cannot schedule paid alarms', a
   assert.equal(await bridge.blocker.configureDzikirAlarms([alarm], Date.parse(future), 'alice', 'signed'), false);
   assert.equal(configured.enabled, false);
   assert.equal(await bridge.blocker.configureDzikirAlarms([], null), true);
+});
+test('welcome gift buys only the gift offer, never a silent full-price fallback', () => {
+  const annual = { ...base, basePlanId: 'annual', offerToken: 'annual' };
+  const giftOffer = { ...annual, offerId: 'gift-annual', offerToken: 'gift', introPriceMicros: 84_500_000_000 };
+  assert.equal(billing.selectBillingOffer([annual, giftOffer], 'annual', false, true), giftOffer);
+  assert.equal(billing.selectBillingOffer([annual], 'annual', false, true), null);
+  assert.equal(billing.selectBillingOffer([annual, { ...giftOffer, introPriceMicros: 0 }], 'annual', false, true), null);
+  assert.equal(billing.selectBillingOffer([annual, giftOffer], 'annual', false), annual);
 });

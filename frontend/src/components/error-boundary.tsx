@@ -106,7 +106,7 @@ const useStyles = makeStyles((colors) => ({
   },
   button: {
     marginTop: 8,
-    backgroundColor: colors.brandPrimary,
+    backgroundColor: colors.action,
     borderRadius: 12,
     paddingHorizontal: 24,
     paddingVertical: 14,
@@ -116,7 +116,7 @@ const useStyles = makeStyles((colors) => ({
     opacity: 0.85,
   },
   buttonText: {
-    color: colors.onBrandPrimary,
+    color: colors.onAction,
     fontSize: 15,
     fontWeight: "600",
     textAlign: "center",

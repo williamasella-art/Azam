@@ -10,6 +10,7 @@ import { initialTutorialState, prayerTutorialKey, toggleTutorialPrayer, tutorial
 import { prayerTutorialText } from '@/src/prayerTutorialText';
 import { PrayerCheckinCard } from './PrayerCheckinCard';
 import { Button, Icon, T, Tap } from './ui';
+import { QUIET_SCROLL } from '@/src/scroll';
 
 export function PrayerCheckinTutorial({ userId, prayers, anchor, onClose }: {
   userId: string; prayers: TutorialPrayer[]; anchor: TutorialRect; onClose: () => void;
@@ -68,7 +69,7 @@ export function PrayerCheckinTutorial({ userId, prayers, anchor, onClose }: {
         <View testID="tutorial-explanation" style={[styles.panel, { left: layout.panel.x, top: layout.panel.y,
           width: layout.panel.width, height: layout.panel.height, backgroundColor: colors.surfaceSecondary,
           borderColor: colors.border }]}>
-          <ScrollView style={styles.copyScroll} contentContainerStyle={styles.copy} showsVerticalScrollIndicator={false}>
+          <ScrollView scrollEventThrottle={QUIET_SCROLL} style={styles.copyScroll} contentContainerStyle={styles.copy} showsVerticalScrollIndicator={false}>
             <View style={styles.heading}>
               <View style={[styles.example, { backgroundColor: colors.goldSoft }]}>
                 <Icon name="school-outline" size={13} color={colors.goldText} />

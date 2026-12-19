@@ -1,12 +1,15 @@
 import { Platform } from 'react-native';
 import { storage } from './utils/storage';
+import { LANGUAGES, getLanguage, translate } from './i18n';
 
 export type AlarmRepeat = 'once' | 'daily' | 'weekly';
 export type Alarm = {
   id: string; label: string; time: string; repeat: AlarmRepeat; date: string | null; weekdays: number[];
-  enabled: boolean; phrase: string; snooze_minutes: number; timezone?: string; custom_audio_uri?: string | null; server_synced?: boolean; created_at?: string; updated_at?: string;
+  enabled: boolean; phrase: string; snooze_minutes: number; timezone?: string; custom_audio_uri?: string | null; tone?: string; server_synced?: boolean; created_at?: string; updated_at?: string;
 };
-export const DAY_SHORT = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+/** Short weekday label (0 = Sunday) in the app language. */
+export const dayShort = (day: number) => translate(`ui1.alarm.day${day}` as 'ui1.alarm.day0');
+const appLocale = () => LANGUAGES.find(l => l.key === getLanguage())?.locale || 'id-ID';
 export const CHANNEL = 'alarms-dhikr-v2';
 export const SILENT_CHANNEL = 'alarms-dhikr-tts-v1';
 const SOUND = 'dzikir_alarm.mp3';
@@ -24,19 +27,20 @@ export function deviceTimezone() {
 export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const showTime = (time: string) => time.replace(':', '.');
 export function describeRepeat(a: Pick<Alarm, 'repeat' | 'date' | 'weekdays'>) {
-  if (a.repeat === 'daily') return 'Setiap hari';
+  if (a.repeat === 'daily') return translate('ui1.alarm.every');
   if (a.repeat === 'weekly') {
     const days = [...a.weekdays].sort();
-    if (days.length === 7) return 'Setiap hari';
-    if (days.join() === '1,2,3,4,5') return 'Hari kerja';
-    if (days.join() === '0,6') return 'Akhir pekan';
-    return days.map(d => DAY_SHORT[d]).join(', ');
+    if (days.length === 7) return translate('ui1.alarm.every');
+    if (days.join() === '1,2,3,4,5') return translate('ui1.alarm.weekdays');
+    if (days.join() === '0,6') return translate('ui1.alarm.weekend');
+    return days.map(dayShort).join(', ');
   }
-  if (!a.date) return 'Sekali';
+  if (!a.date) return translate('ui1.alarm.once');
   const date = new Date(`${a.date}T12:00:00`);
   const today = localDay(); const tomorrow = localDay(new Date(Date.now() + 86400000));
-  const prefix = a.date === today ? 'Hari ini' : a.date === tomorrow ? 'Besok' : date.toLocaleDateString('id-ID', { weekday: 'long' });
-  return `${prefix}, ${date.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  const locale = appLocale();
+  const prefix = a.date === today ? translate('ui1.alarm.today') : a.date === tomorrow ? translate('ui1.alarm.tomorrow') : date.toLocaleDateString(locale, { weekday: 'long' });
+  return `${prefix}, ${date.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })}`;
 }
 /** Next moment this alarm rings in the device's local time, or null when a one-time alarm has passed. */
 export function nextFire(a: Pick<Alarm, 'repeat' | 'date' | 'weekdays' | 'time'>, now = new Date()): Date | null {
@@ -51,11 +55,11 @@ export function nextFire(a: Pick<Alarm, 'repeat' | 'date' | 'weekdays' | 'time'>
 }
 export function untilText(target: Date, now = new Date()) {
   const minutes = Math.max(0, Math.round((target.getTime() - now.getTime()) / 60000));
-  if (minutes < 1) return 'kurang dari semenit';
+  if (minutes < 1) return translate('ui1.alarm.lessThanMinute');
   const days = Math.floor(minutes / 1440); const hours = Math.floor((minutes % 1440) / 60); const mins = minutes % 60;
-  if (days > 0) return `${days} hari ${hours} jam`;
-  if (hours > 0) return `${hours} jam ${mins} menit`;
-  return `${mins} menit`;
+  if (days > 0) return translate('ui1.alarm.daysHours', { d: days, h: hours });
+  if (hours > 0) return translate('ui1.alarm.hoursMins', { h: hours, m: mins });
+  return translate('ui1.alarm.mins', { m: mins });
 }
 export function soonest(alarms: Alarm[] | undefined, now = new Date()) {
   let best: { alarm: Alarm; at: Date } | null = null;
@@ -68,21 +72,21 @@ export function soonest(alarms: Alarm[] | undefined, now = new Date()) {
 }
 
 const content = (n: any, a: Alarm, snoozed = false, silent = false) => ({
-  title: snoozed ? `${a.label} · ditunda` : a.label,
-  body: `${showTime(a.time)} · Ucapkan “${a.phrase}”, lalu buka Azam untuk mematikan.`,
+  title: snoozed ? translate('ui1.alarm.snoozedTitle', { label: a.label }) : a.label,
+  body: translate('ui1.alarm.body', { time: showTime(a.time), phrase: a.phrase }),
   sound: silent ? undefined : SOUND, data: { type: 'alarm', alarmId: a.id, snoozed }, categoryIdentifier: 'alarm',
   priority: n.AndroidNotificationPriority.MAX, interruptionLevel: 'timeSensitive' as const, sticky: true, autoDismiss: false, vibrate: [0, 500, 500, 500],
 });
 async function prepare(n: any, silent = false) {
   if (Platform.OS === 'android') {
     const channel = silent ? SILENT_CHANNEL : CHANNEL;
-    await n.setNotificationChannelAsync(channel, { name: silent ? 'Alarm dzikir · TTS' : 'Alarm dzikir', importance: n.AndroidImportance.MAX, sound: silent ? null : SOUND, vibrationPattern: [0, 500, 500, 500], bypassDnd: !silent, lockscreenVisibility: n.AndroidNotificationVisibility.PUBLIC, enableVibrate: !silent });
+    await n.setNotificationChannelAsync(channel, { name: translate(silent ? 'ui1.alarm.channelTts' : 'ui1.alarm.channel'), importance: n.AndroidImportance.MAX, sound: silent ? null : SOUND, vibrationPattern: [0, 500, 500, 500], bypassDnd: !silent, lockscreenVisibility: n.AndroidNotificationVisibility.PUBLIC, enableVibrate: !silent });
     // Android does not allow changing an existing channel's sound.
     await n.deleteNotificationChannelAsync(LEGACY_CHANNEL).catch(() => {});
   }
   await n.setNotificationCategoryAsync('alarm', [
-    { identifier: 'snooze', buttonTitle: 'Tunda', options: { opensAppToForeground: false } },
-    { identifier: 'dismiss', buttonTitle: 'Matikan', options: { opensAppToForeground: false } },
+    // No "turn off" button: the alarm stops only on its screen, after the chosen dhikr is said.
+    { identifier: 'snooze', buttonTitle: translate('ui1.alarm.snoozeBtn'), options: { opensAppToForeground: false } },
   ]);
 }
 async function scheduleOne(n: any, a: Alarm, silent = false, expiresAt?: number | null): Promise<string[]> {
@@ -136,7 +140,7 @@ export async function scheduleSnooze(userId: string, a: Alarm, expiresAt?: numbe
   if (expiresAt !== undefined && (!expiresAt || Date.now() + a.snooze_minutes * 60000 >= expiresAt)) return false;
   const { isNativeBlockerModuleAvailable, scheduleNativeDzikirSnooze } = await import('./blocker');
   if (isNativeBlockerModuleAvailable()) {
-    await scheduleNativeDzikirSnooze(a.id, a.label, a.phrase, a.custom_audio_uri || '', a.snooze_minutes * 60);
+    await scheduleNativeDzikirSnooze(a.id, a.label, a.phrase, a.custom_audio_uri || '', a.snooze_minutes * 60, a.tone || '');
     return true;
   }
   const n = await import('expo-notifications');

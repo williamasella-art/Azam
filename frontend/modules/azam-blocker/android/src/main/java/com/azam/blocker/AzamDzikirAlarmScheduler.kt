@@ -1,6 +1,7 @@
 package com.azam.blocker
 
 import android.app.AlarmManager
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -27,6 +28,7 @@ object AzamDzikirAlarmScheduler {
   const val EXTRA_LABEL = "label"
   const val EXTRA_PHRASE = "phrase"
   const val EXTRA_AUDIO_URI = "audioUri"
+  const val EXTRA_TONE = "tone"
   const val EXTRA_SNOOZE = "snooze"
   const val EXTRA_SNOOZE_SECONDS = "snoozeSeconds"
 
@@ -34,7 +36,22 @@ object AzamDzikirAlarmScheduler {
     val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val alarmManager = context.applicationContext.getSystemService(AlarmManager::class.java)
     val exactGranted = !supported || (alarmManager?.canScheduleExactAlarms() == true)
-    return mapOf("supported" to supported, "exactGranted" to exactGranted, "usingExact" to exactGranted)
+    // Android 14 can refuse full-screen alarms: the alarm still rings, but the dhikr screen waits behind its notification.
+    val notifications = context.applicationContext.getSystemService(NotificationManager::class.java)
+    val lockScreen = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || notifications?.canUseFullScreenIntent() != false
+    return mapOf("supported" to supported, "exactGranted" to exactGranted, "usingExact" to exactGranted, "lockScreen" to lockScreen)
+  }
+
+  fun openFullScreenSettings(context: Context) {
+    val appContext = context.applicationContext
+    val packageUri = Uri.parse("package:${context.packageName}")
+    val direct = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+      Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, packageUri)
+    else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    runCatching { appContext.startActivity(direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.getOrElse {
+      // Some phones (e.g. Xiaomi) have no page for it: open the app's own settings instead.
+      appContext.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
   }
 
   fun openExactAlarmSettings(context: Context) {
@@ -100,7 +117,7 @@ object AzamDzikirAlarmScheduler {
     preferences(appContext).edit().putStringSet(ALARM_IDS, scheduled).apply()
   }
 
-  fun scheduleSnooze(context: Context, alarmId: String, label: String, phrase: String, audioUri: String, seconds: Long) {
+  fun scheduleSnooze(context: Context, alarmId: String, label: String, phrase: String, audioUri: String, seconds: Long, tone: String = "") {
     val appContext = context.applicationContext
     if (!isEntitlementActive(appContext)) {
       disableExpiredConfig(appContext)
@@ -118,7 +135,9 @@ object AzamDzikirAlarmScheduler {
       putExtra(EXTRA_LABEL, label)
       putExtra(EXTRA_PHRASE, phrase)
       putExtra(EXTRA_AUDIO_URI, audioUri)
+      putExtra(EXTRA_TONE, tone)
       putExtra(EXTRA_SNOOZE, true)
+      putExtra(EXTRA_SNOOZE_SECONDS, safeSeconds)
     }
     schedule(alarmManager, System.currentTimeMillis() + safeSeconds * 1000L, pendingIntent(appContext, snoozeId, intent))
     val current = preferences(appContext).getStringSet(SNOOZE_IDS, emptySet()).orEmpty().toMutableSet()
@@ -197,6 +216,7 @@ object AzamDzikirAlarmScheduler {
       putExtra(EXTRA_LABEL, alarm.optString("label", "Alarm dzikir"))
       putExtra(EXTRA_PHRASE, alarm.optString("phrase", "Alhamdulillah"))
       putExtra(EXTRA_AUDIO_URI, alarm.optString("audioUri", ""))
+      putExtra(EXTRA_TONE, alarm.optString("tone", ""))
       putExtra(EXTRA_SNOOZE, snooze)
       val snoozeMinutes = alarm.optLong("snoozeMinutes", alarm.optLong("snooze_minutes", 5L))
       putExtra(EXTRA_SNOOZE_SECONDS, snoozeMinutes.coerceIn(1L, 24L * 60L) * 60L)

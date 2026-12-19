@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { loadI18n } from './i18n-for-tests.mjs';
 
 function load(path, mocks, extra = '', globals = {}) {
   const source = readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -14,6 +15,7 @@ function load(path, mocks, extra = '', globals = {}) {
   const scope = vm.createContext({ ...globals, console, Promise, URL });
   vm.runInContext(`(function(require,module,exports){${code}\n})`, scope, { filename: path })(name => {
     if (name in mocks) return mocks[name];
+    if (/(^|\/)i18n$/.test(name)) return loadI18n();
     throw new Error(`Unexpected dependency: ${name}`);
   }, module, module.exports);
   return module.exports;
@@ -152,15 +154,26 @@ function harness({ library = [], assigned = null, web = false } = {}) {
       },
       useAudioPlayerStatus: () => ({ playing, didJustFinish }),
     },
-    '@/src/AppContext': { useApp: () => app }, '@/src/api': {},
+    '@/src/alarm-tones': {
+      alarmTone: value => (typeof value === 'string' && value.includes('://') ? value : ''),
+      async setAlarmTone(userId, alarmId, tone) { calls.push(['set-tone', userId, alarmId, tone]); },
+    },
+    '@/modules/azam-blocker/src': {
+      phoneAlarmSoundsAvailable: () => true,
+      alarmSoundTitle: tone => (tone ? 'Picked bell' : 'Phone default'),
+      async pickAlarmSound(current) { calls.push(['pick-sound', current]); return { tone: 'content://media/internal/audio/media/7', title: 'Picked bell' }; },
+      previewAlarmSound(tone, volume, loop, max) { calls.push(['sound-preview', tone, loop, max]); return true; },
+      stopAlarmPreview() { calls.push('sound-stop'); },
+    },
+    '@/src/AppContext': { useApp: () => app, useModal: () => app.modal }, '@/src/api': {},
     '@/src/theme': { makeStyles: () => styles, useTheme: () => ({ colors: {} }) },
     '@/src/permissions': {},
     '@/src/alarms': { nextFire: () => new Date('2030-01-01'), localDay: date => date.toISOString().slice(0, 10),
-      describeRepeat: () => 'Sekali', showTime: value => value, untilText: () => '1 hari', DAY_SHORT: ['M', 'S', 'S', 'R', 'K', 'J', 'S'] },
+      describeRepeat: () => 'Sekali', showTime: value => value, untilText: () => '1 hari', dayShort: i => ['M', 'S', 'S', 'R', 'K', 'J', 'S'][i] },
     '@/src/dzikir-audio': speech, './PrayerNotifications': {},
     './ui': Object.fromEntries(['Button', 'Card', 'Icon', 'T', 'Tap'].map(name => [name, name])),
     '@/src/blocker': {}, './AccessibilityPermissionGuide': {}, './InstalledAppPicker': {},
-    '@/src/custom-alarm-audio': store.api, '@/src/alarm-audio-session': session,
+    '@/src/custom-alarm-audio': store.api, '@/src/alarm-audio-session': session, '@/src/scroll': { QUIET_SCROLL: 1000 },
   }, '\nexport { AlarmFormContent as TestAlarmFormContent };', clock);
   const flushEffects = (list, queue) => {
     for (const { index } of queue) list[index]?.cleanup?.();
@@ -226,11 +239,23 @@ test('switching selection during a pending seek cancels stale playback', async (
   assert.ok(!h.calls.includes('play')); h.unmount(); await flush();
 });
 
-test('TTS rejection and a late TTS response are handled without post-unmount updates', async () => {
-  const h = harness(); await h.ready(); h.gates.speech = deferred();
-  h.get('alarm-dzikir-preview-button').props.onPress(); h.unmount();
-  h.gates.speech.reject(new Error('TTS unavailable')); await flush();
-  assert.ok(!h.calls.includes('released-player-access'));
+test("the alarm rings with the phone's own sound: listen, pick another from the phone, saved per alarm", async () => {
+  const h = harness(); await h.ready();
+  assert.ok(!h.get('alarm-dzikir-preview-button'), 'No text-to-speech preview any more');
+  h.get('alarm-tone-listen').props.onPress(); h.render();
+  assert.ok(h.calls.some(value => Array.isArray(value) && value[0] === 'sound-preview' && value[1] === '' && value[2] === false && value[3] > 0), 'Default = the phone alarm sound, played once');
+  await h.press('alarm-tone-change'); h.render();
+  assert.ok(h.calls.some(value => Array.isArray(value) && value[0] === 'pick-sound' && value[1] === ''));
+  await h.press('alarm-save-button');
+  const saved = h.calls.find(value => Array.isArray(value) && value[0] === 'save-alarm');
+  assert.equal(saved[1].tone, 'content://media/internal/audio/media/7');
+  assert.ok(h.calls.some(value => Array.isArray(value) && value[0] === 'set-tone' && value[2] === 'saved-alarm' && value[3] === 'content://media/internal/audio/media/7'));
+});
+
+test('closing the form stops a playing sound preview', async () => {
+  const h = harness(); await h.ready();
+  h.get('alarm-tone-listen').props.onPress(); h.render(); h.unmount(); await flush();
+  assert.ok(h.calls.includes('sound-stop'));
 });
 
 test('microphone permission resolving after close never prepares or starts recording', async () => {

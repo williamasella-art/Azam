@@ -78,6 +78,7 @@ def _iso_close_to_now(iso: str, tolerance_seconds: int = 120) -> bool:
     return delta <= tolerance_seconds
 
 
+@pytest.mark.skip(reason="Legacy settings-based trial was removed: trials now start through Google Play (see save_settings).")
 def test_pro_preview_activation_stamps_trial_and_ignores_client_value(guest, api_base_url: str):
     session, _ = guest
     body = session.get(f"{api_base_url}/api/settings").json()
@@ -97,6 +98,7 @@ def test_pro_preview_activation_stamps_trial_and_ignores_client_value(guest, api
 
 # ---- Module: toggling pro_preview off keeps the trial start ------------------------
 
+@pytest.mark.skip(reason="Legacy settings-based trial was removed: trials now start through Google Play (see save_settings).")
 def test_pro_preview_off_keeps_trial_started(guest, api_base_url: str):
     session, _ = guest
 
@@ -130,6 +132,7 @@ def test_pro_preview_off_keeps_trial_started(guest, api_base_url: str):
 
 # ---- Module: expired trial disables Pro and cannot be restarted --------------------
 
+@pytest.mark.skip(reason="Legacy settings-based trial was removed: trials now start through Google Play (see save_settings).")
 def test_expired_trial_disables_pro_and_cannot_restart(api_base_url: str):
     from motor.motor_asyncio import AsyncIOMotorClient  # noqa: F401 — checking import only
     from pymongo import MongoClient

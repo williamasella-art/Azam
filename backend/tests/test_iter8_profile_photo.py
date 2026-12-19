@@ -22,7 +22,7 @@ import requests
 
 BASE_URL = (os.environ.get("EXPO_BACKEND_URL")
             or os.environ.get("EXPO_PUBLIC_BACKEND_URL")
-            or "https://prayer-reminder-app-14.preview.emergentagent.com").rstrip("/")
+            or "").rstrip("/")
 
 
 def _tiny_png() -> bytes:
@@ -40,6 +40,8 @@ def _tiny_png() -> bytes:
 
 @pytest.fixture(scope="session")
 def base_url() -> str:
+    if not BASE_URL:
+        pytest.skip("EXPO_BACKEND_URL not configured")
     return BASE_URL
 
 

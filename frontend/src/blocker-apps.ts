@@ -1,3 +1,5 @@
+import { translate } from './i18n';
+
 export const BLOCKED_PACKAGE_MAP: Record<string, string[]> = {
   Instagram: ['com.instagram.android'],
   TikTok: ['com.zhiliaoapp.musically', 'com.ss.android.ugc.trill'],
@@ -8,6 +10,27 @@ export const BLOCKED_PACKAGE_MAP: Record<string, string[]> = {
 };
 
 export type InstalledBlockerApp = { label: string; packageName: string; icon?: string };
+
+/** Picked for a new blocker or time limit, when installed: social, short-video and browser apps. */
+export const RECOMMENDED_PACKAGES: readonly string[] = [
+  ...Object.values(BLOCKED_PACKAGE_MAP).flat(), 'com.ss.android.ugc.aweme', 'com.instagram.barcelona', 'com.snapchat.android',
+  'com.pinterest', 'com.reddit.frontpage', 'video.like', 'com.smile.gifmaker', 'com.kwai.video',
+];
+
+/** The whole blocker selection from the multi-select picker: every installed app is set as [selected] says; apps
+ * not on this phone keep their state. Throws (translated) past the limits. */
+export function blockerSelectionPatch(settings: AppSettings, apps: InstalledBlockerApp[], selected: Set<string>, category = 'Lainnya') {
+  const installed = new Set(apps.map(app => app.packageName));
+  const customPackage = (name: string) => (settings.custom_apps || []).find(item => item.name === name)?.package;
+  const onPhone = (name: string) => (BLOCKED_PACKAGE_MAP[name] || [customPackage(name)]).some(pkg => !!pkg && installed.has(pkg));
+  let next: AppSettings = {
+    custom_apps: [...(settings.custom_apps || [])],
+    blocked_apps: (settings.blocked_apps || []).filter(name => !onPhone(name)),
+    blocked_packages: (settings.blocked_packages || []).filter(pkg => !installed.has(pkg)),
+  };
+  for (const app of apps) if (selected.has(app.packageName)) next = { ...next, ...selectInstalledBlockerApp(next, app, category) };
+  return { custom_apps: next.custom_apps || [], blocked_apps: next.blocked_apps || [], blocked_packages: next.blocked_packages || [] };
+}
 type CustomApp = { name: string; category: string; package?: string };
 type AppSettings = { blocked_apps?: string[]; blocked_packages?: string[]; custom_apps?: CustomApp[] };
 
@@ -17,7 +40,7 @@ export function blockerAppTileWidth(width: number) {
 }
 
 export function normalizeInstalledBlockerApps(value: unknown, ownPackage: string): InstalledBlockerApp[] {
-  if (!Array.isArray(value)) throw new Error('Daftar aplikasi belum dapat dibaca.');
+  if (!Array.isArray(value)) throw new Error(translate('ui1.apps.listUnreadable'));
   const packages = new Set<string>();
   return value.flatMap(app => {
     const label = typeof app?.label === 'string' ? app.label.trim() : '';
@@ -55,17 +78,17 @@ export function toggleBlockerAppSelection(settings: AppSettings, name: string) {
 export function selectInstalledBlockerApp(settings: AppSettings, app: InstalledBlockerApp, category = 'Lainnya') {
   const label = app.label.trim();
   const packageName = app.packageName.trim();
-  if (!label || !packageName || packageName.length > 120) throw new Error('Aplikasi terpasang tidak valid. Muat ulang daftar aplikasi.');
+  if (!label || !packageName || packageName.length > 120) throw new Error(translate('ui1.apps.invalid'));
   const customApps = [...(settings.custom_apps || [])];
   const known = builtInName(packageName);
   const existingIndex = customApps.findIndex(item => item.package === packageName
     || (!item.package && item.name.toLowerCase() === label.toLowerCase()));
   const reservedLabel = label === 'Game' || Object.hasOwn(BLOCKED_PACKAGE_MAP, label);
   const name = known || (existingIndex >= 0 ? customApps[existingIndex].name
-    : reservedLabel ? `${label} (aplikasi lain)` : label.slice(0, 60));
+    : reservedLabel ? translate('ui1.apps.otherApp', { label }) : label.slice(0, 60));
   if (!known) {
     if (customApps.some((item, index) => index !== existingIndex && item.name.toLowerCase() === name.toLowerCase())) {
-      throw new Error('Aplikasi lain dengan nama ini sudah ada di daftar.');
+      throw new Error(translate('ui1.apps.duplicate'));
     }
     if (existingIndex >= 0) customApps[existingIndex] = { ...customApps[existingIndex], package: packageName };
     else customApps.push({ name, package: packageName, category: category === 'Game' ? 'Game' : 'Lainnya' });
@@ -75,7 +98,7 @@ export function selectInstalledBlockerApp(settings: AppSettings, app: InstalledB
   const effectivePackages = new Set([...blockedPackages,
     ...blockedApps.flatMap(item => BLOCKED_PACKAGE_MAP[item] || []),
     ...customApps.filter(item => blockedApps.includes(item.name)).map(item => item.package).filter(Boolean)]);
-  if (blockedApps.length > 30 || effectivePackages.size > 30) throw new Error('Maksimal 30 aplikasi dapat dipilih untuk diblokir.');
-  if (customApps.length > 60) throw new Error('Daftar aplikasi tambahan sudah penuh. Hapus aplikasi yang tidak dipakai terlebih dahulu.');
+  if (blockedApps.length > 30 || effectivePackages.size > 30) throw new Error(translate('ui1.apps.max'));
+  if (customApps.length > 60) throw new Error(translate('ui1.apps.full'));
   return { custom_apps: customApps, blocked_apps: blockedApps, blocked_packages: blockedPackages };
 }

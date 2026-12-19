@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Switch, View } from 'react-native';
+import { View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApp } from '../AppContext';
 import { hasPro } from '@/src/pro';
@@ -8,7 +8,7 @@ import { applyPendingSunnahMutations, enqueueOfflineMutation, readOfflineMutatio
 import { useI18n } from '../i18n';
 import { SUNNAH, SUNNAH_KEYS, sunnahSlots, type SunnahKey } from '../sunnah';
 import { makeStyles, useTheme } from '../theme';
-import { Badge, Button, Card, Icon, IconBox, Page, T, Tap } from '../components/ui';
+import { Badge, Button, Card, Icon, IconBox, Page, T, Tap, Toggle } from '../components/ui';
 
 const CHECK_LABEL: Record<string, { mark: string; done: string }> = {
   id: { mark: 'Tandai sudah salat hari ini', done: 'Sudah dicatat hari ini' },
@@ -32,7 +32,7 @@ export function SunnahScreen() {
   const slots = sunnahSlots(prayers.data);
   const markToday = async (key: SunnahKey) => {
     try {
-      if (!user?.user_id) throw new Error('Sesi pengguna belum tersedia.');
+      if (!user?.user_id) throw new Error(t('ui2.sunnah.noSession'));
       const date = status.data?.date || day;
       const done = !doneToday.includes(key);
       const today = done ? [...doneToday, key] : doneToday.filter(item => item !== key);
@@ -59,13 +59,13 @@ export function SunnahScreen() {
         const info = SUNNAH[key]; const on = enabled.includes(key); const expanded = open === key; const didToday = doneToday.includes(key);
         return <Card key={key} testID={`sunnah-card-${key}`} style={[s.card, on && s.cardOn]}>
           <Tap testID={`sunnah-toggle-${key}`} onPress={() => setOpen(expanded ? null : key)} style={s.row} haptic={false}>
-            <IconBox name={info.icon} bg={on ? colors.brandPrimary : colors.brandSecondary} color={on ? colors.onBrandPrimary : colors.onBrandSecondary} />
+            <IconBox name={info.icon} bg={on ? colors.gold : colors.brandSecondary} color={on ? colors.goldInk : colors.onBrandSecondary} />
             <View style={{ flex: 1 }}>
               <T weight="800" size={16}>{t(`sunnah.${key}`)}</T>
               <T muted size={12}>{slots[key].length ? `${slots[key][0].time}${slots[key].length > 1 ? ` +${slots[key].length - 1}` : ''} · ` : ''}{t(`sunnah.${key}Time`)}</T>
             </View>
             <View style={s.switchWrap}>
-              <Switch testID={`sunnah-switch-${key}`} value={on} disabled={!pro} onValueChange={() => toggle(key)} trackColor={{ false: colors.solidStrong, true: colors.brandPrimary }} thumbColor={colors.white} ios_backgroundColor={colors.solidStrong} />
+              <Toggle testID={`sunnah-switch-${key}`} value={on} disabled={!pro} onValueChange={() => toggle(key)} />
             </View>
           </Tap>
           {expanded && <View style={s.detail} testID={`sunnah-detail-${key}`}>
@@ -78,8 +78,8 @@ export function SunnahScreen() {
               <T size={12} muted>{t(`sunnah.meaning.${key}`)}</T>
             </View>
             <Tap testID={`sunnah-checkin-${key}`} onPress={() => markToday(key)} style={[s.checkin, didToday && s.checkinDone]} accessibilityRole="checkbox" accessibilityState={{ checked: didToday }}>
-              <Icon name={didToday ? 'checkmark-circle' : 'ellipse-outline'} size={20} color={didToday ? colors.success : colors.onBrandSecondary} />
-              <T size={13} weight="700" color={didToday ? colors.success : colors.onBrandSecondary}>{didToday ? label.done : label.mark}</T>
+              <Icon name={didToday ? 'checkmark-circle' : 'ellipse-outline'} size={20} color={didToday ? colors.success : colors.onActionSoft} />
+              <T size={13} weight="700" color={didToday ? colors.success : colors.onActionSoft}>{didToday ? label.done : label.mark}</T>
             </Tap>
           </View>}
         </Card>;
@@ -92,12 +92,12 @@ export function SunnahScreen() {
 const useStyles = makeStyles(c => ({
   proCard: { gap: 14, backgroundColor: c.goldSoft, borderColor: c.gold },
   hint: { flexDirection: 'row', gap: 8, alignItems: 'center', padding: 12, borderRadius: 14, backgroundColor: c.glass },
-  card: { padding: 14, gap: 0 }, cardOn: { borderColor: c.brandPrimary },
+  card: { padding: 14, gap: 0 }, cardOn: { borderColor: c.gold },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
   switchWrap: { paddingHorizontal: 6, paddingVertical: 4, borderRadius: 18, backgroundColor: c.surfaceTertiary },
   detail: { gap: 12, paddingTop: 14, marginTop: 12, borderTopWidth: 1, borderTopColor: c.divider },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   niat: { gap: 8, padding: 14, borderRadius: 18, backgroundColor: c.brandSecondary },
   arabic: { textAlign: 'right', lineHeight: 44, writingDirection: 'rtl' },
-  checkin: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 14, borderRadius: 16, backgroundColor: c.glass, borderWidth: 1, borderColor: c.border }, checkinDone: { backgroundColor: c.surface, borderColor: c.success },
+  checkin: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 14, borderRadius: 16, backgroundColor: c.actionSoft, borderWidth: 1, borderColor: c.actionSoft }, checkinDone: { backgroundColor: c.surface, borderColor: c.success },
 }));

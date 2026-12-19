@@ -29,17 +29,35 @@ from pydantic import BaseModel
 
 PRODUCT = 'azam_pro'
 PACKAGE = 'com.emergent.qurandaily.fst79v'
-PLANS = {'monthly': 'trial-monthly-3d', 'annual': 'trial-annual-3d'}
+
+
+def proof_audience():
+    # The offline proof is bound to the Android application id. Local debug builds use a
+    # ".dev" suffix so they can sit next to the store app; production leaves this unset.
+    return os.environ.get('PRO_PROOF_AUDIENCE') or PACKAGE
+
+
+def dev_tools_enabled():
+    # Test-only switches (e.g. granting Pro on a local backend). Never set in production.
+    return os.environ.get('AZAM_DEV_TOOLS') == '1'
+# Base plans of the azam_pro subscription in Play Console, each with its 3-day trial offer (new customers).
+PLANS = {'monthly': 'trial-monthly-3d', 'semiannual': 'trial-semiannual-3d', 'annual': 'trial-annual-3d'}
 ACCESS_STATES = {'SUBSCRIPTION_STATE_ACTIVE', 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD', 'SUBSCRIPTION_STATE_CANCELED'}
 UTC = timezone.utc
 
+
+
+class PlayTokenGone(HTTPException):
+    """Google answered 404/410: the purchase token no longer exists (only this may expire a record)."""
+    def __init__(self):
+        super().__init__(422, 'Transaksi Google Play tidak ditemukan atau sudah tidak tersedia.')
 
 class ProEntitlement(BaseModel):
     """Public contract mirrored by frontend/src/pro.ts; never contains a token."""
     active: bool
     source: Literal['none', 'legacy_trial', 'google_play']
     phase: Literal['trial', 'paid', 'grace']
-    plan: Literal['monthly', 'annual'] | None = None
+    plan: Literal['monthly', 'semiannual', 'annual'] | None = None
     expires_at: str | None = None
     auto_renew: bool = False
     verified_at: str | None = None
@@ -157,7 +175,7 @@ def sign_entitlement(user_id, entitlement):
         return None
     def encode(value):
         return base64.urlsafe_b64encode(json.dumps(value, separators=(',', ':')).encode()).rstrip(b'=').decode()
-    claims = {'sub': user_id, 'aud': PACKAGE, 'iss': 'azam-pro', 'exp': int(expiry.timestamp()),
+    claims = {'sub': user_id, 'aud': proof_audience(), 'iss': 'azam-pro', 'exp': int(expiry.timestamp()),
               'iat': int(utcnow().timestamp()), 'source': entitlement['source']}
     message = f'{encode({"alg": "RS256", "typ": "JWT"})}.{encode(claims)}'
     signature = key.sign(message.encode(), padding.PKCS1v15(), hashes.SHA256())
@@ -193,7 +211,7 @@ class PlayGateway:
         except Exception as exc:
             raise HTTPException(503, 'Verifikasi pembayaran sementara tidak tersedia.') from exc
         if response.status_code in (404, 410):
-            raise HTTPException(422, 'Transaksi Google Play tidak ditemukan atau sudah tidak tersedia.')
+            raise PlayTokenGone()
         if response.status_code >= 400:
             # Do not propagate a provider error body or URL containing a token.
             raise HTTPException(503, 'Verifikasi pembayaran sementara tidak tersedia.')
@@ -257,15 +275,19 @@ class BillingService:
                     result = legacy
         else:
             result = legacy_entitlement(settings, now)
+        dev_until = parse_time(settings.get('dev_pro_until')) if dev_tools_enabled() else None
+        if dev_until and dev_until > now and not result.get('active'):
+            result = {**empty_entitlement(now), 'active': True, 'source': 'google_play', 'phase': 'paid', 'plan': 'annual',
+                      'expires_at': iso(dev_until), 'auto_renew': False, 'verified_at': iso(now), 'state': 'DEV_TEST_GRANT'}
         result['offline_proof'] = sign_entitlement(user['user_id'], result)
         result['billing_enabled'] = enabled()
-        result['trial_eligible'] = not user.get('guest') and not settings.get('pro_trial_started') and not await self.db.play_subscriptions.find_one({'user_id': user['user_id'], 'state': {'$exists': True}})
+        # Guests may start the trial too: Google Play itself allows one free trial per Play account.
+        result['trial_eligible'] = not settings.get('pro_trial_started') and not await self.db.play_subscriptions.find_one({'user_id': user['user_id'], 'state': {'$exists': True}})
         return result
 
     async def prepare(self, user, plan):
         self.require_ready()
-        if user.get('guest'):
-            raise HTTPException(403, 'Hubungkan akun Google sebelum berlangganan.')
+        # No sign-in needed: Google Play takes the payment and owns the purchase; a guest account can subscribe.
         identifier = account_id(user['user_id'])
         await self.db.users.update_one({'user_id': user['user_id']}, {'$set': {'play_account_id': identifier}})
         status = await self.status(user)
@@ -287,19 +309,25 @@ class BillingService:
             purchase = await self.play.get(token)
             identifier = purchase.get('externalAccountIdentifiers', {}).get('obfuscatedExternalAccountId')
             identifier = identifier or purchase.get('outOfAppPurchaseContext', {}).get('expiredExternalAccountIdentifiers', {}).get('obfuscatedExternalAccountId')
-            user = await self.db.users.find_one({'play_account_id': identifier}) if identifier else None
+            account_user = await self.db.users.find_one({'play_account_id': identifier}) if identifier else None
             linked = purchase.get('linkedPurchaseToken') or purchase.get('outOfAppPurchaseContext', {}).get('expiredPurchaseToken')
             previous = await self.db.play_subscriptions.find_one({'token_hash': token_hash(linked)}) if linked else None
-            owner = record.get('user_id') or (user or {}).get('user_id') or (previous or {}).get('user_id')
-            if not owner or (user and user['user_id'] != owner) or (previous and previous.get('user_id') not in (None, owner)):
+            current_owner = record.get('user_id') or (previous or {}).get('user_id') or (account_user or {}).get('user_id')
+            if not current_owner:
                 raise HTTPException(403, 'Identitas akun pembelian tidak dapat diverifikasi.')
-            if requested_user and (requested_user.get('guest') or requested_user['user_id'] != owner):
-                raise HTTPException(403, 'Pembelian ini terkait dengan akun Azam lain.')
-            user = user or await self.db.users.find_one({'user_id': owner})
-            if not user or user.get('guest'):
+            owner = current_owner
+            if requested_user and requested_user['user_id'] != current_owner:
+                holder = await self.db.users.find_one({'user_id': current_owner})
+                if holder and not holder.get('guest'):
+                    raise HTTPException(403, 'Langganan ini milik akun Google lain. Masuk dengan akun Google yang dipakai saat berlangganan.')
+                # A guest cannot sign back in. Google Play hands a purchase token only to the Play account that bought
+                # it, so a guest's subscription follows that Play account to the Azam account restoring it
+                # (reinstall or new phone). Server-side checks (RTDN, reconcile) keep the current owner.
+                owner = requested_user['user_id']
+            user = requested_user if requested_user and requested_user['user_id'] == owner else await self.db.users.find_one({'user_id': owner})
+            if not user:
                 raise HTTPException(403, 'Akun pembelian tidak tersedia.')
-            if identifier and not hmac.compare_digest(identifier, account_id(owner)):
-                raise HTTPException(403, 'Identitas akun pembelian tidak sesuai.')
+            moved_from = current_owner if current_owner != owner else None
             fields = subscription_fields(purchase)
             # Recheck on every transition, including PENDING -> trial. An
             # existing token record does not establish eligibility for a trial.
@@ -307,6 +335,8 @@ class BillingService:
                 history = await self.db.settings.find_one({'user_id': owner}) or {}
                 if history.get('pro_trial_started'):
                     raise HTTPException(403, 'Akun ini sudah menggunakan trial Azam. Pilih paket tanpa trial melalui Google Play.')
+            if moved_from:
+                fields['moved_from'] = moved_from
             fields.update(user_id=owner, verified_at=utcnow(),
                           token_encrypted=Fernet(os.environ['PLAY_TOKEN_ENCRYPTION_KEY'].encode()).encrypt(token.encode()).decode(),
                           ack_pending=purchase.get('acknowledgementState') != 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED'
@@ -349,6 +379,10 @@ class BillingService:
         if not isinstance(notification, dict):
             raise HTTPException(422, 'Pesan transaksi tidak valid.')
         token = notification.get('purchaseToken')
+        voided = payload.get('voidedPurchaseNotification')
+        if not token and isinstance(voided, dict) and voided.get('productType') == 1:
+            # A refunded or charged-back subscription: re-read Google's state so revoked access ends now.
+            token = voided.get('purchaseToken')
         if token:
             if not isinstance(token, str) or len(token) > 8192:
                 raise HTTPException(422, 'Pesan transaksi tidak valid.')
@@ -380,7 +414,7 @@ class BillingService:
                     await self.verify(token)
                     processed += 1
                 except HTTPException as exc:
-                    if exc.status_code == 422:
+                    if isinstance(exc, PlayTokenGone):
                         # Google no longer exposes long-expired tokens. Stop retrying
                         # these instead of starving the next bounded batch forever.
                         await self.db.play_subscriptions.update_one({'token_hash': record['token_hash']}, {'$set': {

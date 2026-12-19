@@ -1,15 +1,18 @@
+import hashlib
+import hmac
+import logging
 import os
 import secrets
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import APIRouter, Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Body, Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,8 +23,10 @@ from bson import Binary
 from pymongo.errors import DuplicateKeyError
 from pydantic import BaseModel, Field, model_validator
 
+logger = logging.getLogger('azam')
+
 from firebase_auth import FirebaseAuthError, verify_google_id_token
-from billing import BillingService, ProEntitlement, authenticate_google_job
+from billing import BillingService, ProEntitlement, authenticate_google_job, dev_tools_enabled, iso, utcnow
 
 load_dotenv(Path(__file__).parent / '.env')
 client = AsyncIOMotorClient(os.environ['MONGO_URL'])
@@ -59,11 +64,16 @@ async def lifespan(_app):
     await db.sessions.create_index('expires_at', expireAfterSeconds=0)
     await db.logs.create_index([('user_id', 1), ('date', 1), ('prayer', 1)], unique=True)
     await db.cache.create_index('key', unique=True)
+    await db.cache.create_index('expires_at', expireAfterSeconds=0)
     await db.alarms.create_index([('user_id', 1), ('id', 1)], unique=True)
     await db.photos.create_index([('user_id', 1), ('path', 1)], unique=True)
     await db.sunnah_logs.create_index([('user_id', 1), ('date', 1), ('key', 1)], unique=True)
     await db.quran_bookmarks.create_index([('user_id', 1), ('surah', 1), ('verse', 1)], unique=True)
     await db.quran_bookmarks.create_index([('user_id', 1), ('created_at', -1)])
+    await db.streak_repairs.create_index([('user_id', 1), ('month', 1)], unique=True)
+    await db.circles.create_index('code', unique=True)
+    await db.circles.create_index('members')
+    await db.circle_nudges.create_index([('circle', 1), ('from', 1), ('to', 1), ('date', 1)], unique=True)
     await billing.indexes()
     if os.environ.get('EMERGENT_LLM_KEY'):
         try:
@@ -95,12 +105,41 @@ class Data(BaseModel):
     data: Any
 
 
+FILE_URL_SECRET = (os.environ.get('FILE_URL_SECRET') or hashlib.sha256(f"azam-files:{os.environ.get('MONGO_URL', '')}:{os.environ.get('DB_NAME', '')}".encode()).hexdigest()).encode()
+FILE_SIG_DAYS = 7
+
+
+def sign_file(user_id: str, path: str, now: datetime | None = None) -> str:
+    """Short-lived capability for one stored file, so <img> URLs never carry the session token."""
+    expires = int(((now or datetime.now(timezone.utc)) + timedelta(days=FILE_SIG_DAYS)).timestamp())
+    mac = hmac.new(FILE_URL_SECRET, f'{user_id}|{path}|{expires}'.encode(), hashlib.sha256).hexdigest()[:32]
+    return f'{expires}.{mac}'
+
+
+def file_sig_valid(user_id: str, path: str, sig: str) -> bool:
+    try:
+        expires_raw, mac = sig.split('.', 1)
+        expires = int(expires_raw)
+    except (ValueError, AttributeError):
+        return False
+    if expires < datetime.now(timezone.utc).timestamp():
+        return False
+    expected = hmac.new(FILE_URL_SECRET, f'{user_id}|{path}|{expires}'.encode(), hashlib.sha256).hexdigest()[:32]
+    return hmac.compare_digest(mac, expected)
+
+
 class User(BaseModel):
     user_id: str
     name: str
     guest: bool = True
     email: str | None = None
     photo_path: str | None = None
+    photo_sig: str | None = None
+
+    @model_validator(mode='after')
+    def _sign_photo(self):
+        self.photo_sig = sign_file(self.user_id, self.photo_path) if self.photo_path else None
+        return self
 
 
 class Profile(BaseModel):
@@ -130,7 +169,7 @@ class Settings(BaseModel):
     city: str = Field(default='Jakarta', min_length=1, max_length=80)
     latitude: float = Field(default=-6.2088, ge=-90, le=90)
     longitude: float = Field(default=106.8456, ge=-180, le=180)
-    timezone: str = 'Asia/Jakarta'
+    timezone: str = Field(default='Asia/Jakarta', min_length=1, max_length=64)
     location_set: bool = False
     onboarded: bool = False
     dark: bool = False
@@ -147,7 +186,7 @@ class Settings(BaseModel):
     latin: bool = True
     custom_apps: list[CustomApp] = Field(default_factory=list, max_length=60)
     gender: Literal['', 'pria', 'wanita'] = ''
-    reminder_minutes: Literal[5, 10, 15, 30] = 10
+    reminder_minutes: Literal[5, 10, 15, 30] = 5
     ambient: str = Field(default='none', max_length=40)
     rain_volume: float = Field(default=0.5, ge=0, le=1)
     cat_volume: float = Field(default=0.5, ge=0, le=1)
@@ -162,8 +201,47 @@ class Settings(BaseModel):
     sunnah_since: str | None = None
     # Home header shows the profile photo instead of the Azam logo (default: logo).
     home_photo: bool = False
+    # Per-prayer manual correction in minutes (match the local mosque). Applied on the client.
+    # Prayer time calculation: 'auto' = recommended for the location (resolved on the client).
+    calc_method: Literal['auto', 'kemenag', 'jakim', 'muis', 'mwl', 'isna', 'egypt', 'umm_al_qura', 'karachi', 'diyanet',
+                         'dubai', 'qatar', 'kuwait', 'gulf', 'tehran', 'france', 'russia', 'morocco', 'algeria', 'tunisia',
+                         'jordan', 'lisbon', 'moonsighting', 'jafari'] = 'auto'
+    # Asr shadow length: standard (Syafi'i, Maliki, Hanbali) or Hanafi; 'auto' = recommended for the location.
+    asr_madhab: Literal['auto', 'standard', 'hanafi'] = 'auto'
+    # Reminder controls (anti-spam): which prayers, an early heads-up, a follow-up if not yet
+    # logged, the tone, and in-app sound effects.
+    notif_prayers: list[Literal['Subuh', 'Zuhur', 'Asar', 'Magrib', 'Isya']] = Field(default_factory=lambda: ['Subuh', 'Zuhur', 'Asar', 'Magrib', 'Isya'])
+    notif_before: Literal[0, 5, 10, 15, 20, 30] = 5
+    notif_followup: Literal[0, 15, 30, 60] = 0
+    notif_sound: Literal['soft', 'chime', 'dawn', 'system', 'silent', 'embun', 'senandung', 'teduh'] = 'soft'
+    ui_sounds: bool = True
+    # Emergency skips per day on the Android pause screen (0 = Strict Mode).
+    blocker_emergency_skips: Literal[0, 1, 2, 3] = 2
+    # Subuh Mode (Pro): a wake alarm that follows each day's Subuh time, then opens check-in.
+    subuh_mode: bool = False
+    subuh_offset: Literal[0, 10, 20, 30] = 10
+    subuh_phrase: str = Field('', max_length=80)
+    prayer_offsets: dict[Literal['Subuh', 'Zuhur', 'Asar', 'Magrib', 'Isya'], Annotated[int, Field(ge=-30, le=30)]] = Field(default_factory=dict)
     # Historical legacy trial start (UTC ISO): preserved, never client-activated or reset.
     pro_trial_started: str | None = None
+    # Fasting mode: Ramadan is automatic; these are the opt-in sunnah fasts and reminder choices.
+    fast_kinds: list[Literal['senin_kamis', 'ayyamul_bidh', 'arafah', 'asyura', 'syawal']] = Field(default_factory=list, max_length=5)
+    fast_sahur: Literal[0, 15, 30, 45, 60] = 30
+    fast_iftar: bool = True
+    fast_niat: bool = True
+    # Reels counter (Android): count short videos, stop at the limit; locking the app needs Pro on the device.
+    reels_enabled: bool = True
+    reels_limit: Literal[15, 20, 30, 50, 100] = 15
+    # Pro: daily minutes in the chosen apps; once spent, the device locks them until midnight.
+    time_limit_enabled: bool = False
+    time_limit_minutes: Literal[15, 30, 45, 60, 90, 120] = 30
+    # What happens when the minutes are spent: breaks that grow longer each time ('steps') or locked until tomorrow ('day').
+    time_limit_mode: Literal['steps', 'day'] = 'steps'
+    time_limit_apps: list[Literal['Instagram', 'TikTok', 'YouTube', 'Facebook', 'X']] = Field(
+        default_factory=lambda: ['Instagram', 'TikTok', 'YouTube', 'Facebook'], max_length=5)
+    # Any installed apps picked on the phone (Android package names); when empty the named apps above apply.
+    time_limit_packages: list[Annotated[str, Field(pattern=r'^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$', max_length=120)]] = Field(
+        default_factory=list, max_length=30)
 
 
 SUNNAH_KEYS = ('tahajud', 'dhuha', 'witir', 'rawatib')
@@ -177,15 +255,23 @@ class SunnahCheckin(BaseModel):
     done: bool | None = None
 
 
+GUEST_SESSION = timedelta(days=90)
+
+
 async def current_user(authorization: str | None = Header(default=None)):
     if not authorization or not authorization.startswith('Bearer '):
         raise HTTPException(401, 'Silakan masuk kembali.')
     session = await db.sessions.find_one({'session_token': authorization[7:]}, {'_id': 0})
-    if not session or session['expires_at'].replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc):
+    now = datetime.now(timezone.utc)
+    expires = session['expires_at'].replace(tzinfo=timezone.utc) if session else now
+    if not session or expires <= now:
         raise HTTPException(401, 'Sesi berakhir. Silakan masuk kembali.')
     user = await db.users.find_one({'user_id': session['user_id']}, {'_id': 0})
     if not user:
         raise HTTPException(401, 'Akun tidak ditemukan.')
+    # A guest cannot sign back in, so its session slides while the app is used (one write per ~30 days of use).
+    if user.get('guest') and expires - now < GUEST_SESSION - timedelta(days=30):
+        await db.sessions.update_one({'session_token': authorization[7:]}, {'$set': {'expires_at': now + GUEST_SESSION}})
     return user
 
 
@@ -200,7 +286,7 @@ async def issue_session(user):
     token = secrets.token_urlsafe(40)
     await db.sessions.update_one({'session_token': token}, {'$set': {
         'user_id': user['user_id'], 'created_at': datetime.now(timezone.utc),
-        'expires_at': datetime.now(timezone.utc) + timedelta(days=30 if user.get('guest') else 7)
+        'expires_at': datetime.now(timezone.utc) + (GUEST_SESSION if user.get('guest') else timedelta(days=7))
     }}, upsert=True)
     return Session(session_token=token, user=User(**user))
 
@@ -322,7 +408,7 @@ async def upload_photo(file: UploadFile = File(...), user=Depends(persisted_user
     content_type = (file.content_type or '').split(';')[0].strip().lower()
     if content_type not in IMAGE_TYPES:
         raise HTTPException(422, 'Gunakan foto JPG, PNG, atau WEBP.')
-    data = await file.read()
+    data = await file.read(6 * 1024 * 1024 + 1)
     if len(data) > 6 * 1024 * 1024:
         raise HTTPException(422, 'Ukuran foto maksimal 6 MB.')
     path = f'azam-app-blocker/uploads/{user["user_id"]}/{uuid4().hex}.{IMAGE_TYPES[content_type]}'
@@ -350,6 +436,9 @@ async def upload_photo(file: UploadFile = File(...), user=Depends(persisted_user
     try:
         await db.photos.insert_one(photo_doc)
         await db.users.update_one({'user_id': user['user_id']}, {'$set': {'photo_path': photo_path}})
+        # Older photos are no longer shown anywhere: keep the record, drop the bytes.
+        await db.photos.update_many({'user_id': user['user_id'], 'path': {'$ne': photo_path}, 'deleted_at': None},
+                                    {'$set': {'deleted_at': datetime.now(timezone.utc).isoformat()}, '$unset': {'data': ''}})
     except Exception as e:
         # Do not replace a working photo if neither storage backend could save
         # the new one. The existing profile remains untouched.
@@ -360,15 +449,20 @@ async def upload_photo(file: UploadFile = File(...), user=Depends(persisted_user
 @router.delete('/profile/photo', response_model=User)
 async def remove_photo(user=Depends(persisted_user)):
     await db.users.update_one({'user_id': user['user_id']}, {'$set': {'photo_path': None}})
-    await db.photos.update_many({'user_id': user['user_id'], 'deleted_at': None}, {'$set': {'deleted_at': datetime.now(timezone.utc).isoformat()}})
+    await db.photos.update_many({'user_id': user['user_id'], 'deleted_at': None}, {'$set': {'deleted_at': datetime.now(timezone.utc).isoformat()}, '$unset': {'data': ''}})
     return User(**{**user, 'photo_path': None})
 
 
 @router.get('/files/{path:path}')
-async def get_file(path: str, token: str | None = None, authorization: str | None = Header(default=None)):
-    """Serves a stored object. Web <img> cannot send headers, so a session token may come as ?token=."""
-    user = await current_user(f'Bearer {token}' if token else authorization)
-    owned = await db.photos.find_one({'user_id': user['user_id'], 'path': path, 'deleted_at': None}, {'_id': 0})
+async def get_file(path: str, sig: str | None = None, token: str | None = None, authorization: str | None = Header(default=None)):
+    """Serves a stored object: with a signed ?sig= (preferred), a Bearer header, or (old clients) ?token=."""
+    if sig:
+        owned = await db.photos.find_one({'path': path, 'deleted_at': None}, {'_id': 0})
+        if not owned or not file_sig_valid(owned['user_id'], path, sig):
+            raise HTTPException(404, 'Berkas tidak ditemukan.')
+    else:
+        user = await current_user(f'Bearer {token}' if token else authorization)
+        owned = await db.photos.find_one({'user_id': user['user_id'], 'path': path, 'deleted_at': None}, {'_id': 0})
     if not owned:
         raise HTTPException(404, 'Berkas tidak ditemukan.')
     if owned.get('storage') == 'mongo':
@@ -381,6 +475,12 @@ async def get_file(path: str, token: str | None = None, authorization: str | Non
     except Exception:
         raise HTTPException(503, 'Berkas belum dapat dimuat.')
     return Response(content=content, media_type=content_type, headers={'Cache-Control': 'private, max-age=86400'})
+
+
+async def stored_settings(user) -> Settings:
+    """Settings as stored, without the billing lookup: enough for timezone/language and cheap on every check-in."""
+    doc = await db.settings.find_one({'user_id': user['user_id']}, {'_id': 0})
+    return Settings(**(doc or {}))
 
 
 @router.get('/settings', response_model=Settings)
@@ -397,7 +497,7 @@ async def save_settings(body: Settings, user=Depends(current_user)):
     from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
     try:
         ZoneInfo(body.timezone)
-    except ZoneInfoNotFoundError:
+    except (ZoneInfoNotFoundError, ValueError):
         raise HTTPException(422, 'Zona waktu tidak valid.')
     # The trial start date is owned by the server: clients can neither set nor reset it.
     existing = await db.settings.find_one({'user_id': user['user_id']}, {'_id': 0})
@@ -411,7 +511,7 @@ async def save_settings(body: Settings, user=Depends(current_user)):
 
 
 class BillingPrepare(BaseModel):
-    plan: Literal['monthly', 'annual']
+    plan: Literal['monthly', 'semiannual', 'annual']
 
 
 class BillingVerify(BaseModel):
@@ -423,6 +523,16 @@ async def pro_status(user=Depends(current_user)):
     return await billing.status(user)
 
 
+@router.post('/dev/pro', response_model=ProEntitlement)
+async def dev_pro(body: dict = Body(default_factory=dict), user=Depends(current_user)):
+    """Local testing only: grant (or revoke) 30 days of Pro. 404 unless AZAM_DEV_TOOLS=1."""
+    if not dev_tools_enabled():
+        raise HTTPException(404, 'Not Found')
+    until = iso(utcnow() + timedelta(days=30)) if body.get('enabled', True) else None
+    await db.settings.update_one({'user_id': user['user_id']}, {'$set': {'dev_pro_until': until}}, upsert=True)
+    return await billing.status(user)
+
+
 @router.post('/billing/prepare')
 async def billing_prepare(body: BillingPrepare, user=Depends(current_user)):
     return await billing.prepare(user, body.plan)
@@ -430,8 +540,6 @@ async def billing_prepare(body: BillingPrepare, user=Depends(current_user)):
 
 @router.post('/billing/verify', response_model=ProEntitlement)
 async def billing_verify(body: BillingVerify, user=Depends(current_user)):
-    if user.get('guest'):
-        raise HTTPException(403, 'Hubungkan akun Google sebelum berlangganan.')
     return await billing.verify(body.purchase_token, user)
 
 
@@ -441,9 +549,12 @@ async def billing_rtdn(body: dict, authorization: str | None = Header(default=No
     try:
         return await billing.rtdn(body)
     except HTTPException as exc:
-        if exc.status_code in (409, 503):
+        if exc.status_code in (409, 503) or exc.status_code >= 500 or exc.status_code in (408, 425, 429):
             raise HTTPException(503, 'Pemrosesan pembayaran perlu diulang.') from exc
-        raise
+        # A permanently bad message (malformed, other package, token gone) will never succeed:
+        # acknowledge it so Pub/Sub stops redelivering it for days.
+        logger.warning('RTDN message ignored: %s', exc.status_code)
+        return {'processed': False, 'ignored': True}
 
 
 @router.post('/billing/reconcile')
@@ -534,6 +645,8 @@ async def islamic_events(start: str | None = None, days: int = 400):
         origin = datetime.strptime(start, '%Y-%m-%d').date() if start else datetime.now(timezone.utc).date()
     except ValueError:
         raise HTTPException(422, 'Tanggal tidak valid.')
+    if not 1940 <= origin.year <= 2075:  # range of the Umm al-Qura tables
+        raise HTTPException(422, 'Tanggal di luar jangkauan kalender.')
     days = max(1, min(days, 800))
     hijri_year = Gregorian(origin.year, origin.month, origin.day).to_hijri().year
     events = []
@@ -576,7 +689,10 @@ async def create_alarm(body: AlarmCreateInput, user=Depends(current_user)):
         raise HTTPException(422, 'Maksimal 20 alarm. Hapus alarm lama terlebih dahulu.')
     now = datetime.now(timezone.utc).isoformat()
     alarm = Alarm(id=alarm_id, created_at=now, updated_at=now, **body.model_dump(exclude={'client_id'}))
-    await db.alarms.insert_one({**alarm.model_dump(), 'user_id': user['user_id'], 'deleted_at': None})
+    try:
+        await db.alarms.insert_one({**alarm.model_dump(), 'user_id': user['user_id'], 'deleted_at': None})
+    except DuplicateKeyError:
+        raise HTTPException(410, 'Alarm ini sudah dihapus.')
     return alarm
 
 
@@ -601,19 +717,24 @@ async def delete_alarm(alarm_id: str, user=Depends(current_user)):
 
 # Import route registration after shared database and auth definitions.
 from worship import register_routes  # noqa: E402
-register_routes(router, db, http, current_user, Data, get_settings)
+from circles import register_circle_routes  # noqa: E402
+from sedekah import sedekah_router  # noqa: E402
+register_routes(router, db, http, current_user, Data, stored_settings)
+register_circle_routes(router, db, current_user, Data, send_push)
+router.include_router(sedekah_router(db, current_user))
 
 
 # ---- Push registration + smart sunnah nudges (missed Tahajud/Dhuha two days running). ----
 class RegisterPushBody(BaseModel):
-    user_id: str = Field(min_length=1, max_length=120)
+    # Ignored: the user always comes from the session (kept optional for older clients).
+    user_id: str | None = Field(default=None, max_length=120)
     platform: Literal['android', 'ios', 'web']
     device_token: str = Field(min_length=1, max_length=4096)
 
 
 @router.post('/register-push', status_code=201)
-async def register_push(body: RegisterPushBody):
-    resp = await push_http.post('/api/v1/push/users/register', json=body.model_dump())
+async def register_push(body: RegisterPushBody, user=Depends(current_user)):
+    resp = await push_http.post('/api/v1/push/users/register', json={**body.model_dump(), 'user_id': user['user_id']})
     if resp.status_code == 401:
         raise HTTPException(500, 'EMERGENT_PUSH_KEY missing or invalid')
     if resp.status_code >= 500:
@@ -624,11 +745,17 @@ async def register_push(body: RegisterPushBody):
 
 @router.put('/sunnah/checkin', response_model=Data)
 async def sunnah_checkin(body: SunnahCheckin, user=Depends(current_user)):
-    settings = await get_settings(user)
+    settings = await stored_settings(user)
     from zoneinfo import ZoneInfo
     today = datetime.now(ZoneInfo(settings.timezone)).date().isoformat()
+    try:
+        day = date.fromisoformat(body.day)
+    except ValueError:
+        raise HTTPException(422, 'Tanggal tidak valid.')
     if body.day > today:
         raise HTTPException(422, 'Belum bisa dicatat untuk hari mendatang.')
+    if (date.fromisoformat(today) - day).days > 30:
+        raise HTTPException(422, 'Hanya dapat dicatat hingga 30 hari ke belakang.')
     key = {'user_id': user['user_id'], 'date': body.day, 'key': body.key}
     existing = await db.sunnah_logs.find_one(key, {'_id': 0})
     if body.done is not None:
@@ -647,7 +774,7 @@ async def sunnah_checkin(body: SunnahCheckin, user=Depends(current_user)):
 @router.get('/sunnah/status', response_model=Data)
 async def sunnah_status(user=Depends(current_user)):
     from zoneinfo import ZoneInfo
-    settings = await get_settings(user)
+    settings = await stored_settings(user)
     today = datetime.now(ZoneInfo(settings.timezone)).date()
     since = (today - timedelta(days=8)).isoformat()
     logs = await db.sunnah_logs.find({'user_id': user['user_id'], 'date': {'$gte': since}}, {'_id': 0}).to_list(200)
@@ -684,6 +811,13 @@ async def sunnah_nudge_check(user=Depends(current_user)):
     reminders = set(settings.sunnah_reminders or [])
     today = datetime.now(ZoneInfo(settings.timezone)).date()
     d1, d2 = (today - timedelta(days=1)).isoformat(), (today - timedelta(days=2)).isoformat()
+    # Not during uzur (haid/nifas/sick/travel), and not before the reminders were switched on.
+    from worship import excused_dates
+    recent_uzur = await db.uzur.find({'user_id': user['user_id'], '$or': [{'end': None}, {'end': {'$exists': False}}, {'end': {'$gte': d2}}]}, {'_id': 0}).to_list(length=20)
+    if {d1, d2, today.isoformat()} & excused_dates(recent_uzur, today):
+        return Data(data={'nudged': []})
+    if settings.sunnah_since and settings.sunnah_since[:10] > d2:
+        return Data(data={'nudged': []})
     logged = {(log['date'], log['key']) for log in await db.sunnah_logs.find({'user_id': user['user_id'], 'date': {'$in': [d1, d2]}}, {'_id': 0}).to_list(50)}
     sent = []
     for key in ('tahajud', 'dhuha'):

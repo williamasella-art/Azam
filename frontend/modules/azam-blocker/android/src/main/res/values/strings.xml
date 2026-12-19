@@ -1,4 +1,4 @@
 <resources>
   <string name="azam_accessibility_service_name">Pemblokir aplikasi Azam</string>
-  <string name="azam_accessibility_service_description">Mendeteksi aplikasi yang dipilih dan menampilkan jeda salat sebelum azan.</string>
+  <string name="azam_accessibility_service_description">Mendeteksi aplikasi yang dipilih dan menampilkan jeda salat sebelum azan. Jika penghitung reels aktif, Azam membaca posisi geser di Instagram, TikTok, YouTube, Facebook dan Snapchat hanya untuk menghitung jumlah reels; isi layar tidak disimpan atau dikirim.</string>
 </resources>

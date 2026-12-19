@@ -1,4 +1,5 @@
 import { api } from './api';
+import { getLanguage, translate } from './i18n';
 import { applyPendingQuranBookmarkMutations, enqueueOfflineMutation, readOfflineMutations, syncOfflineMutations } from './offline-mutations';
 import { storage } from './utils/storage';
 
@@ -35,7 +36,7 @@ export async function setBookmark(userId: string, bookmark: QuranBookmark, enabl
       ? current
       : [{ ...bookmark, created_at: new Date().toISOString() }, ...current]
     : current.filter(item => !(item.surah === bookmark.surah && item.verse === bookmark.verse));
-  if (!await storage.setItem(bookmarksKey(userId), next as any)) throw new Error('Bookmark belum dapat disimpan di perangkat.');
+  if (!await storage.setItem(bookmarksKey(userId), next as any)) throw new Error(translate('ui3.quran.bookmarkNotSaved'));
   await enqueueOfflineMutation(userId, {
     type: 'quran-bookmark',
     key: `${bookmark.surah}:${bookmark.verse}`,
@@ -50,7 +51,7 @@ export async function setBookmark(userId: string, bookmark: QuranBookmark, enabl
 export async function readDownloads(userId: string): Promise<QuranDownload[]> {
   const value = ((await storage.getItem<any>(downloadsKey(userId), [])) as QuranDownload[] | null) || [];
   return value.map(item => item.status === 'downloading'
-    ? { ...item, status: 'failed' as const, error: item.error || 'Unduhan sebelumnya terhenti.' }
+    ? { ...item, status: 'failed' as const, error: item.error || translate('ui3.quran.downloadInterrupted') }
     : { ...item, status: item.status || 'saved' });
 }
 
@@ -71,7 +72,7 @@ export async function downloadSurah(userId: string, number: number): Promise<Qur
   };
   await storage.setItem(downloadsKey(userId), [started, ...current.filter(item => item.number !== number)] as any);
   try {
-    const payload = (await api(`/quran/${number}`)).data;
+    const payload = (await api(`/quran/${number}?lang=${getLanguage()}`)).data;
     const offlineData = Object.fromEntries(Object.entries(payload).filter(([key]) => key !== 'audioFull'));
     await storage.setItem(surahKey(userId, number), offlineData as any);
     const metadata: QuranDownload = {
@@ -83,10 +84,10 @@ export async function downloadSurah(userId: string, number: number): Promise<Qur
       status: 'saved',
     };
     const next = [metadata, ...current.filter(item => item.number !== number)];
-    if (!await storage.setItem(downloadsKey(userId), next as any)) throw new Error('Surah belum dapat disimpan di perangkat.');
+    if (!await storage.setItem(downloadsKey(userId), next as any)) throw new Error(translate('ui3.quran.surahNotSaved'));
     return metadata;
   } catch (error: any) {
-    const failed: QuranDownload = { ...started, status: 'failed', error: String(error?.message || 'Unduhan gagal.') };
+    const failed: QuranDownload = { ...started, status: 'failed', error: String(error?.message || translate('ui3.quran.downloadFailed')) };
     await storage.setItem(downloadsKey(userId), [failed, ...current.filter(item => item.number !== number)] as any);
     throw error;
   }

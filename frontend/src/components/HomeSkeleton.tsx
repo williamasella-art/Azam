@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Animated, ScrollView, StyleProp, View, ViewStyle, useWindowDimensions } from 'react-native';
 import { Bg, Logo } from '@/src/components/ui';
 import { makeStyles, useTheme } from '@/src/theme';
+import { QUIET_SCROLL } from '@/src/scroll';
 
 function Block({ style, color }: { style?: StyleProp<ViewStyle>; color?: string }) {
   const { colors } = useTheme();
@@ -9,7 +10,7 @@ function Block({ style, color }: { style?: StyleProp<ViewStyle>; color?: string 
 }
 
 export function HomeSkeleton() {
-  const s = useStyles();
+  const s = useStyles(); const { colors, scheme } = useTheme();
   const { width } = useWindowDimensions();
   const [opacity] = useState(() => new Animated.Value(0.58));
   const gap = Math.min(6, Math.max(1, width - 44) * 0.012);
@@ -30,14 +31,14 @@ export function HomeSkeleton() {
         <Logo size={38} wordmark />
         <View style={s.headerRight}><Block style={s.locationBlock} /><Block style={s.settingsBlock} /></View>
       </View>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.content}>
+      <ScrollView scrollEventThrottle={QUIET_SCROLL} showsVerticalScrollIndicator={false} contentContainerStyle={s.content}>
         <View style={s.contentInner}>
           <View style={s.greeting}>
             <View style={s.greetingText}><Block style={s.greetingSmall} /><Block style={s.greetingLarge} /></View>
             <Block style={s.streak} />
           </View>
 
-          <View style={s.hero}>
+          <View style={[s.hero, scheme === 'dark' && { backgroundColor: colors.solidStrong }]}>
             <View style={s.heroContent}>
               <Block color="rgba(255,255,255,0.28)" style={s.heroEyebrow} />
               <View style={s.heroRow}>

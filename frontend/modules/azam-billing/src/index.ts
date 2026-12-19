@@ -1,10 +1,12 @@
 import { Platform } from 'react-native';
 import { requireOptionalNativeModule } from 'expo-modules-core';
 
-export type BillingPlan = 'monthly' | 'annual';
+export type BillingPlan = 'monthly' | 'semiannual' | 'annual';
 export type BillingOffer = {
   productId: string; basePlanId: BillingPlan; offerId: string | null; offerToken: string;
   price: string; priceMicros: number; currency: string; period: string; trialDays: number;
+  /** A real introductory price from Play (e.g. the welcome-gift discount), absent when the offer has none. */
+  introPrice?: string | null; introPriceMicros?: number; introPeriod?: string | null; introCycles?: number;
 };
 export type BillingPurchase = {
   purchaseToken: string; products: string[]; state: 'purchased' | 'pending' | 'unspecified';

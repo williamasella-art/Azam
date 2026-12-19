@@ -5,6 +5,7 @@ const expoConfig = require('eslint-config-expo/flat');
 module.exports = defineConfig([
   expoConfig,
   {
-    ignores: ['dist/*'],
+    // scripts/cmd-guard is the hosting platform's command guard (plain CommonJS with vendored code), not app code.
+    ignores: ['dist/*', 'scripts/cmd-guard/**'],
   },
 ]);

@@ -1,6 +1,7 @@
 import { Linking, Platform } from 'react-native';
 import * as Location from 'expo-location';
 import { storage } from './utils/storage';
+import { translate } from './i18n';
 
 export const openSettings = () => Linking.openSettings();
 
@@ -31,7 +32,7 @@ export async function requestLocation() {
 export async function requestNotifications() {
   if (Platform.OS === 'web') return { granted: false, canAskAgain: false, unsupported: true };
   const Notifications = await import('expo-notifications');
-  if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync('prayers', { name: 'Pengingat salat', importance: Notifications.AndroidImportance.HIGH });
+  if (Platform.OS === 'android') await Notifications.setNotificationChannelAsync('prayers', { name: translate('ui3.perm.channel'), importance: Notifications.AndroidImportance.HIGH });
   let permission = await Notifications.getPermissionsAsync();
   if (permission.granted) return permission;
   const count = (await storage.getItem('notification-denials', 0)) || 0;

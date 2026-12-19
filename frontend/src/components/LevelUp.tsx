@@ -1,11 +1,13 @@
+import { playSfx } from '@/src/sfx';
 import React, { useEffect, useMemo } from 'react';
 import { Platform, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import Animated, { Easing, FadeInDown, FadeInUp, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withSpring, withTiming, ZoomIn } from 'react-native-reanimated';
-import { useApp } from '@/src/AppContext';
+import Animated, { Easing, FadeInDown, FadeInUp, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming, ZoomIn } from 'react-native-reanimated';
+import { useApp, useModal } from '@/src/AppContext';
+import { useI18n } from '@/src/i18n';
 import { makeStyles, useTheme } from '@/src/theme';
-import { LEVEL_COPY } from '@/src/assets';
+import { levelCopy } from '@/src/assets';
 import { Badge, Bg, Button, Icon, T, Tap } from './ui';
 import { LevelBadge } from './LevelBadge';
 import { SkyLife } from './SkyLife';
@@ -31,12 +33,13 @@ export function Confetti({ count = 44 }: { count?: number }) {
 
 /** Full-screen celebration when the streak unlocks a new level (Awan → Bintang → Purnama → Syams). */
 export function LevelUpOverlay() {
-  const { modal, setModal, progress } = useApp(); const s = useStyles(); const { colors } = useTheme(); const insets = useSafeAreaInsets(); const { width, height } = useWindowDimensions();
+  const { t } = useI18n(); const { setModal, progress } = useApp(); const modal = useModal(); const s = useStyles(); const { colors } = useTheme(); const insets = useSafeAreaInsets(); const { width, height } = useWindowDimensions();
   const level = modal.level; const glow = useSharedValue(0.9); const ring = useSharedValue(0.6);
   useEffect(() => {
     if (Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    playSfx('levelup');
     glow.value = withRepeat(withSequence(withTiming(1.08, { duration: 1100, easing: Easing.inOut(Easing.sin) }), withTiming(0.94, { duration: 1100, easing: Easing.inOut(Easing.sin) })), -1, true);
-    ring.value = withDelay(200, withSpring(1, { damping: 9, stiffness: 90 }));
+    ring.value = withDelay(200, withTiming(1, { duration: 420, easing: Easing.out(Easing.cubic) }));
   }, [glow, ring]);
   const glowStyle = useAnimatedStyle(() => ({ transform: [{ scale: glow.value }], opacity: 0.55 + (glow.value - 0.94) * 2 }));
   const ringStyle = useAnimatedStyle(() => ({ transform: [{ scale: ring.value }], opacity: ring.value }));
@@ -44,28 +47,28 @@ export function LevelUpOverlay() {
   return <Bg style={{ paddingTop: insets.top, paddingBottom: insets.bottom + 16 }}>
     <SkyLife width={width} height={height} birds={2} stars={14} />
     <Confetti />
-    <View style={s.top}><Badge text="NAIK LEVEL" gold icon="sparkles" /><Tap testID="levelup-close-button" style={s.close} onPress={() => setModal(null)}><Icon name="close" size={22} /></Tap></View>
+    <View style={s.top}><Badge text={t('ui2.levelup.badge')} gold icon="sparkles" /><Tap testID="levelup-close-button" style={s.close} onPress={() => setModal(null)}><Icon name="close" size={22} color={colors.onActionSoft} /></Tap></View>
     <View style={s.body}>
       <View style={s.badgeWrap}>
         <Animated.View style={[s.glow, glowStyle]} />
         <Animated.View style={[s.ring, ringStyle]} />
-        <Animated.View entering={ZoomIn.springify().damping(10).delay(150)}><LevelBadge name={level} size={196} /></Animated.View>
+        <Animated.View entering={ZoomIn.duration(360).easing(Easing.out(Easing.cubic)).delay(150)}><LevelBadge name={level} size={196} /></Animated.View>
       </View>
       <Animated.View entering={FadeInDown.delay(350).duration(500)} style={{ alignItems: 'center', gap: 8 }}>
-        <T size={13} weight="700" color={colors.goldText} style={{ letterSpacing: 1.2 }}>MASYA ALLAH</T>
-        <T testID="levelup-title" size={38} weight="800" style={{ letterSpacing: -1.2, textAlign: 'center' }}>Level {level}</T>
-        <T size={14} muted style={{ textAlign: 'center', lineHeight: 22, paddingHorizontal: 12 }}>{LEVEL_COPY[level]}</T>
-        {nextLevel && <View style={s.nextPill}><Icon name="arrow-up-circle-outline" size={14} color={colors.onBrandSecondary} /><T size={11} weight="700" color={colors.onBrandSecondary}>Berikutnya: {nextLevel.name} · {nextLevel.days} hari berturut</T></View>}
+        <T size={13} weight="700" color={colors.goldText} style={{ letterSpacing: 1.2 }}>{t('ui2.levelup.mashaallah')}</T>
+        <T testID="levelup-title" size={38} weight="800" style={{ letterSpacing: -1.2, textAlign: 'center' }}>{t('ui2.levelup.title', { name: level })}</T>
+        <T size={14} muted style={{ textAlign: 'center', lineHeight: 22, paddingHorizontal: 12 }}>{levelCopy(level)}</T>
+        {nextLevel && <View style={s.nextPill}><Icon name="arrow-up-circle-outline" size={14} color={colors.onBrandSecondary} /><T size={11} weight="700" color={colors.onBrandSecondary}>{t('ui2.levelup.next', { name: nextLevel.name, days: nextLevel.days })}</T></View>}
       </Animated.View>
     </View>
     <Animated.View entering={FadeInUp.delay(500).duration(500)} style={s.actions}>
-      <Button testID="levelup-share-button" title="Bagikan lencana ke Story" icon="share-social" variant="gold" onPress={() => setModal({ type: 'share-badge', level: progress.data?.levels?.find((l: any) => l.name === level) || { name: level, days: 0, unlocked: true } })} />
-      <Button testID="levelup-continue-button" title="Lanjutkan" variant="secondary" onPress={() => setModal(null)} />
+      <Button testID="levelup-share-button" title={t('ui2.progress.shareBadgeStory')} icon="share-social" variant="gold" onPress={() => setModal({ type: 'share-badge', level: progress.data?.levels?.find((l: any) => l.name === level) || { name: level, days: 0, unlocked: true } })} />
+      <Button testID="levelup-continue-button" title={t('ui2.levelup.continue')} variant="secondary" onPress={() => setModal(null)} />
     </Animated.View>
   </Bg>;
 }
 const useStyles = makeStyles(c => ({
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 22 }, close: { height: 44, width: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: c.glass },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 22 }, close: { height: 44, width: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 15, backgroundColor: c.actionSoft },
   body: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 28, paddingHorizontal: 24 },
   badgeWrap: { width: 260, height: 260, alignItems: 'center', justifyContent: 'center' }, glow: { position: 'absolute', width: 250, height: 250, borderRadius: 125, backgroundColor: c.gold, opacity: 0.5 }, ring: { position: 'absolute', width: 232, height: 232, borderRadius: 116, borderWidth: 3, borderColor: c.goldText },
   nextPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 14, backgroundColor: c.brandSecondary, marginTop: 6 },

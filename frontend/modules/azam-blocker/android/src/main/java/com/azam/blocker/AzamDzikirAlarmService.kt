@@ -13,27 +13,35 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
-import java.util.Locale
+import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 
-/** Foreground service that plays a custom recording or speaks the selected phrase after an Android alarm fires. */
+/**
+ * Foreground service that rings a dzikir alarm: the phone's alarm sound (or one the user picked from the
+ * phone, or their own recording) loops on
+ * the alarm volume, getting louder over the first seconds, with vibration. It never turns itself off for
+ * a tap: the notification opens Azam's alarm screen, where the user holds the microphone and says the
+ * chosen dhikr. Only that screen (after a match), Snooze, or the 30-minute safety limit stop it.
+ */
 class AzamDzikirAlarmService : Service() {
-  private var tts: TextToSpeech? = null
   private var mediaPlayer: MediaPlayer? = null
   private var audioManager: AudioManager? = null
   private var audioFocusRequest: AudioFocusRequest? = null
   private var token: String? = null
   private var currentPhrase: String? = null
   private var activeAudioUri: String? = null
+  private var activeTone: String = ""
   private var activeAlarmId: String? = null
   private var activeLabel: String = "Alarm dzikir"
   private var snoozeSeconds: Long = 300L
   private var finishing = false
+  private var ducked = false
+  private var rampVolume = START_VOLUME
   private val mainHandler = Handler(Looper.getMainLooper())
 
   override fun onCreate() {
@@ -48,125 +56,148 @@ class AzamDzikirAlarmService : Service() {
       return START_NOT_STICKY
     }
     if (intent?.action != ACTION_PLAY) return START_NOT_STICKY
-    if (!AzamDzikirAlarmScheduler.isEntitlementActive(this)) {
-      finishService()
-      return START_NOT_STICKY
-    }
-    val phrase = intent.getStringExtra(AzamDzikirAlarmScheduler.EXTRA_PHRASE)?.trim().orEmpty()
-    if (phrase.isEmpty()) {
-      finishService()
-      return START_NOT_STICKY
-    }
-    finishSpeechOnly()
     val label = intent.getStringExtra(AzamDzikirAlarmScheduler.EXTRA_LABEL).orEmpty().ifBlank { "Alarm dzikir" }
-    activeAlarmId = intent.getStringExtra(AzamDzikirAlarmScheduler.EXTRA_ALARM_ID)
+    val phrase = intent.getStringExtra(AzamDzikirAlarmScheduler.EXTRA_PHRASE)?.trim().orEmpty()
+    val alarmId = intent.getStringExtra(AzamDzikirAlarmScheduler.EXTRA_ALARM_ID)
+    // Promote first: every exit below must happen after startForeground() or Android crashes
+    // the app for a foreground-service start that never became foreground.
+    runCatching { startForeground(NOTIFICATION_ID, notification(label, phrase, alarmId)) }
+    if (!AzamDzikirAlarmScheduler.isEntitlementActive(this) || phrase.isEmpty()) {
+      finishService()
+      return START_NOT_STICKY
+    }
+    // The alarm screen asks to ring the alarm it shows; an alarm already ringing keeps going untouched.
+    if (token != null && alarmId != null && alarmId == activeAlarmId) return START_NOT_STICKY
+    stopSound()
+    activeAlarmId = alarmId
     activeLabel = label
     snoozeSeconds = intent.getLongExtra(AzamDzikirAlarmScheduler.EXTRA_SNOOZE_SECONDS, 300L)
     currentPhrase = phrase
     activeAudioUri = intent.getStringExtra(AzamDzikirAlarmScheduler.EXTRA_AUDIO_URI)?.trim()?.ifBlank { null }
-    startForeground(NOTIFICATION_ID, notification(label, phrase))
-    if (!requestAudioFocus()) {
-      finishService()
-      return START_NOT_STICKY
-    }
+    activeTone = intent.getStringExtra(AzamDzikirAlarmScheduler.EXTRA_TONE)?.trim().orEmpty()
+    startForeground(NOTIFICATION_ID, notification(label, phrase, alarmId))
+    requestAudioFocus()
     val nextToken = "azam-dzikir-${System.currentTimeMillis()}"
     token = nextToken
+    ducked = false
+    rampVolume = START_VOLUME
     scheduleEntitlementGuard(nextToken)
-    if (activeAudioUri != null && !playCustomAudio(activeAudioUri!!, nextToken, phrase)) {
-      startTts(phrase, nextToken)
-    } else if (activeAudioUri == null) {
-      startTts(phrase, nextToken)
-    }
+    scheduleRamp(nextToken)
+    mainHandler.postDelayed({ if (token == nextToken) finishService() }, MAX_RING_MILLIS)
+    // The user's own recording first, else the phone's alarm sound they picked (or the phone's default).
+    val sources = listOfNotNull(activeAudioUri?.let { Uri.parse(it) }) + AzamAlarmSounds.sources(this, activeTone)
+    playFirst(sources, nextToken)
+    startVibration()
     return START_NOT_STICKY
   }
 
-  /** Plays a user recording in the same foreground service as native TTS. */
-  private fun playCustomAudio(uri: String, expectedToken: String, fallbackPhrase: String): Boolean {
-    return try {
+  /** Plays the first source that opens, looping on the alarm stream. */
+  private fun playFirst(sources: List<Uri>, expectedToken: String) {
+    val source = sources.firstOrNull() ?: return
+    try {
       val player = MediaPlayer()
       mediaPlayer = player
       player.setAudioAttributes(AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .setUsage(AudioAttributes.USAGE_ALARM)
+        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
         .build())
-      player.setDataSource(applicationContext, Uri.parse(uri))
+      runCatching { player.setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK) }
+      player.setDataSource(applicationContext, source)
       player.isLooping = true
       player.setOnPreparedListener { prepared ->
-        if (!finishing && token == expectedToken && mediaPlayer === prepared) prepared.start()
-        else prepared.release()
+        if (!finishing && token == expectedToken && mediaPlayer === prepared) {
+          applyVolume()
+          prepared.start()
+        } else prepared.release()
       }
       player.setOnErrorListener { failed, _, _ ->
         if (mediaPlayer === failed) {
           runCatching { failed.reset() }
           runCatching { failed.release() }
           mediaPlayer = null
-          activeAudioUri = null
+          if (!finishing && token == expectedToken) playFirst(sources.drop(1), expectedToken)
         }
-        if (!finishing && token == expectedToken) startTts(fallbackPhrase, expectedToken)
         true
       }
       player.prepareAsync()
-      true
     } catch (_: Exception) {
       mediaPlayer?.runCatching { reset(); release() }
       mediaPlayer = null
-      activeAudioUri = null
-      false
+      playFirst(sources.drop(1), expectedToken)
     }
   }
 
-  private fun startTts(phrase: String, expectedToken: String) {
-    if (finishing || token != expectedToken) return
-    tts?.stop()
-    tts?.shutdown()
-    tts = TextToSpeech(applicationContext) { status ->
-      if (status != TextToSpeech.SUCCESS || token != expectedToken) {
-        if (token == expectedToken) finishService()
+  private fun applyVolume() {
+    val volume = if (ducked) DUCKED_VOLUME else rampVolume
+    runCatching { mediaPlayer?.setVolume(volume, volume) }
+  }
+
+  /** Quiet while the user speaks so the phone can hear them; full again when they let go. */
+  private fun setDuckedNow(value: Boolean) {
+    if (token == null || ducked == value) return
+    ducked = value
+    applyVolume()
+    if (value) stopVibration() else startVibration()
+  }
+
+  private fun scheduleRamp(expectedToken: String) {
+    mainHandler.postDelayed({
+      if (!finishing && token == expectedToken && rampVolume < 1f) {
+        rampVolume = (rampVolume + RAMP_STEP).coerceAtMost(1f)
+        applyVolume()
+        scheduleRamp(expectedToken)
+      }
+    }, 1000L)
+  }
+
+  private fun vibrator(): Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    getSystemService(VibratorManager::class.java)?.defaultVibrator
+  } else {
+    @Suppress("DEPRECATION")
+    getSystemService(VIBRATOR_SERVICE) as? Vibrator
+  }
+
+  private fun startVibration() {
+    val pattern = longArrayOf(0L, 700L, 1300L)
+    runCatching {
+      val target = vibrator() ?: return
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
+        @Suppress("DEPRECATION")
+        target.vibrate(VibrationEffect.createWaveform(pattern, 0), attributes)
       } else {
-        val engine = tts
-        if (engine == null) {
-          finishService()
-        } else {
-          val requested = engine.setLanguage(Locale("id", "ID"))
-          if (requested == TextToSpeech.LANG_MISSING_DATA || requested == TextToSpeech.LANG_NOT_SUPPORTED) {
-            engine.setLanguage(Locale.US)
-          }
-          engine.setSpeechRate(0.82f)
-          engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) = Unit
-            override fun onDone(utteranceId: String?) { if (utteranceId == token) scheduleRepeat(expectedToken) }
-            @Suppress("OVERRIDE_DEPRECATION")
-            override fun onError(utteranceId: String?) { if (utteranceId == token) mainHandler.post { finishService() } }
-          })
-          val params = Bundle().apply { putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, expectedToken) }
-          engine.speak(phrase, TextToSpeech.QUEUE_FLUSH, params, expectedToken)
-        }
+        @Suppress("DEPRECATION")
+        target.vibrate(pattern, 0)
       }
     }
   }
 
-  private fun requestAudioFocus(): Boolean {
+  private fun stopVibration() {
+    runCatching { vibrator()?.cancel() }
+  }
+
+  private fun requestAudioFocus() {
     val manager = getSystemService(AUDIO_SERVICE) as AudioManager
     audioManager = manager
     val attributes = AudioAttributes.Builder()
-      .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-      .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+      .setUsage(AudioAttributes.USAGE_ALARM)
+      .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
       .build()
-    val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+    // An alarm rings even when focus is refused (a call, another alarm): focus only pauses other media.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         .setAudioAttributes(attributes)
         .setOnAudioFocusChangeListener { }
         .build()
       audioFocusRequest = request
-      manager.requestAudioFocus(request)
+      runCatching { manager.requestAudioFocus(request) }
     } else {
       @Suppress("DEPRECATION")
-      manager.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+      runCatching { manager.requestAudioFocus(null, AudioManager.STREAM_ALARM, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) }
     }
-    return result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
   }
 
-  private fun finishSpeechOnly() {
+  private fun stopSound() {
     mainHandler.removeCallbacksAndMessages(null)
     mediaPlayer?.runCatching {
       setOnPreparedListener(null)
@@ -176,26 +207,9 @@ class AzamDzikirAlarmService : Service() {
       release()
     }
     mediaPlayer = null
-    activeAudioUri = null
-    tts?.stop()
-    tts?.shutdown()
-    tts = null
+    stopVibration()
     token = null
-    currentPhrase = null
     abandonAudioFocus()
-  }
-
-  private fun scheduleRepeat(expectedToken: String) {
-    mainHandler.postDelayed({
-      if (!finishing && token == expectedToken) {
-        val engine = tts
-        val phrase = currentPhrase
-        if (engine != null && phrase != null) {
-          val params = Bundle().apply { putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, expectedToken) }
-          engine.speak(phrase, TextToSpeech.QUEUE_FLUSH, params, expectedToken)
-        }
-      }
-    }, REPEAT_DELAY_MILLIS)
   }
 
   private fun scheduleEntitlementGuard(expectedToken: String) {
@@ -210,7 +224,11 @@ class AzamDzikirAlarmService : Service() {
   private fun finishService() {
     if (finishing) return
     finishing = true
-    finishSpeechOnly()
+    stopSound()
+    activeAlarmId = null
+    currentPhrase = null
+    activeAudioUri = null
+    ducked = false
     stopForeground(STOP_FOREGROUND_REMOVE)
     stopSelf()
     finishing = false
@@ -230,54 +248,56 @@ class AzamDzikirAlarmService : Service() {
 
   private fun createNotificationChannel() {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-    val channel = NotificationChannel(CHANNEL_ID, "Alarm dzikir TTS", NotificationManager.IMPORTANCE_LOW).apply {
+    val manager = getSystemService(NotificationManager::class.java) ?: return
+    runCatching { manager.deleteNotificationChannel(OLD_CHANNEL_ID) }
+    val channel = NotificationChannel(CHANNEL_ID, "Alarm dzikir berbunyi", NotificationManager.IMPORTANCE_HIGH).apply {
+      // The service plays the sound and vibrates itself, so the channel stays silent.
       setSound(null, null)
       enableVibration(false)
-      description = "Pemutaran dzikir pilihan dari Azam"
+      lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+      description = "Layar alarm dzikir yang sedang berbunyi"
     }
-    getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
+    manager.createNotificationChannel(channel)
   }
 
-  private fun notification(label: String, phrase: String): Notification {
-    val text = "$label · $phrase"
-    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      Notification.Builder(this, CHANNEL_ID)
-        .setContentTitle("Alarm dzikir")
-        .setContentText(text)
-        .setSubText("Diulang sampai Tunda atau Matikan")
-        .setContentIntent(stopPendingIntent())
-        .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-        .setOngoing(true)
-        .setCategory(Notification.CATEGORY_ALARM)
-        .addAction(android.R.drawable.ic_media_pause, "Tunda", snoozePendingIntent())
-        .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Matikan", stopPendingIntent())
-        .build()
-    } else {
-      @Suppress("DEPRECATION")
-      Notification.Builder(this)
-        .setContentTitle("Alarm dzikir")
-        .setContentText(text)
-        .setSubText("Diulang sampai Tunda atau Matikan")
-        .setContentIntent(stopPendingIntent())
-        .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-        .setOngoing(true)
-        .setCategory(Notification.CATEGORY_ALARM)
-        .addAction(android.R.drawable.ic_media_pause, "Tunda", snoozePendingIntent())
-        .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Matikan", stopPendingIntent())
-        .build()
-    }
+  private fun notification(label: String, phrase: String, alarmId: String?): Notification {
+    val text = if (phrase.isBlank()) label else "Tahan mikrofon dan ucapkan “$phrase”"
+    val open = openPendingIntent(alarmId, label, phrase)
+    val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(this, CHANNEL_ID) else legacyBuilder()
+    return builder
+      .setContentTitle(label)
+      .setContentText(text)
+      .setContentIntent(open)
+      .setFullScreenIntent(open, true)
+      .also { NotificationBranding.apply(this, it) }
+      .setOngoing(true)
+      .setOnlyAlertOnce(true)
+      .setAutoCancel(false)
+      .setShowWhen(true)
+      .setVisibility(Notification.VISIBILITY_PUBLIC)
+      .setCategory(Notification.CATEGORY_ALARM)
+      .addAction(android.R.drawable.ic_btn_speak_now, "Matikan dengan dzikir", open)
+      .addAction(android.R.drawable.ic_media_pause, "Tunda", snoozePendingIntent())
+      .build()
   }
 
-  private fun stopPendingIntent(): PendingIntent {
-    val intent = Intent(this, AzamDzikirAlarmReceiver::class.java).apply {
-      action = ACTION_STOP_NOTIFICATION
+  @Suppress("DEPRECATION")
+  private fun legacyBuilder() = Notification.Builder(this).setPriority(Notification.PRIORITY_MAX)
+
+  /** Opens Azam's alarm screen for this alarm (over the lock screen when the phone is locked). */
+  private fun openPendingIntent(alarmId: String?, label: String, phrase: String): PendingIntent {
+    val link = Uri.Builder().scheme("azam").authority("alarm-ring")
+      .appendQueryParameter("id", alarmId.orEmpty())
+      .appendQueryParameter("label", label)
+      .appendQueryParameter("phrase", phrase)
+      .appendQueryParameter("tone", activeTone)
+      .appendQueryParameter("snooze", (snoozeSeconds / 60L).coerceAtLeast(1L).toString())
+      .build()
+    val intent = Intent(Intent.ACTION_VIEW, link).apply {
+      setPackage(packageName)
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
-    return PendingIntent.getBroadcast(
-      this,
-      STOP_REQUEST_CODE,
-      intent,
-      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
+    return PendingIntent.getActivity(this, OPEN_REQUEST_CODE, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   }
 
   private fun snoozePendingIntent(): PendingIntent {
@@ -287,6 +307,7 @@ class AzamDzikirAlarmService : Service() {
       putExtra(AzamDzikirAlarmScheduler.EXTRA_LABEL, activeLabel)
       putExtra(AzamDzikirAlarmScheduler.EXTRA_PHRASE, currentPhrase)
       putExtra(AzamDzikirAlarmScheduler.EXTRA_AUDIO_URI, activeAudioUri.orEmpty())
+      putExtra(AzamDzikirAlarmScheduler.EXTRA_TONE, activeTone)
       putExtra(AzamDzikirAlarmScheduler.EXTRA_SNOOZE_SECONDS, snoozeSeconds)
     }
     return PendingIntent.getBroadcast(
@@ -298,7 +319,7 @@ class AzamDzikirAlarmService : Service() {
   }
 
   override fun onDestroy() {
-    if (!finishing) finishSpeechOnly()
+    if (!finishing) stopSound()
     if (instance === this) instance = null
     super.onDestroy()
   }
@@ -310,16 +331,28 @@ class AzamDzikirAlarmService : Service() {
     const val ACTION_STOP = "com.azam.blocker.STOP_DZIKIR"
     const val ACTION_STOP_NOTIFICATION = "com.azam.blocker.STOP_DZIKIR_NOTIFICATION"
     const val ACTION_SNOOZE_NOTIFICATION = "com.azam.blocker.SNOOZE_DZIKIR_NOTIFICATION"
-    private const val CHANNEL_ID = "azam-dzikir-tts"
+    private const val CHANNEL_ID = "azam-dzikir-ring"
+    private const val OLD_CHANNEL_ID = "azam-dzikir-tts"
     private const val NOTIFICATION_ID = 9042
-    private const val STOP_REQUEST_CODE = 9043
+    private const val OPEN_REQUEST_CODE = 9043
     private const val SNOOZE_REQUEST_CODE = 9044
-    private const val REPEAT_DELAY_MILLIS = 1200L
+    private const val START_VOLUME = 0.3f
+    private const val RAMP_STEP = 0.05f
+    private const val DUCKED_VOLUME = 0.05f
+    private const val MAX_RING_MILLIS = 30L * 60L * 1000L
     @Volatile private var instance: AzamDzikirAlarmService? = null
 
     fun stop(context: Context) {
       instance?.finishService()
       if (instance == null) context.stopService(Intent(context, AzamDzikirAlarmService::class.java))
+    }
+
+    /** The alarm now ringing, or null. */
+    fun ringingAlarmId(): String? = instance?.takeIf { it.token != null }?.activeAlarmId
+
+    fun setDucked(value: Boolean) {
+      val service = instance ?: return
+      service.mainHandler.post { service.setDuckedNow(value) }
     }
   }
 }

@@ -26,13 +26,13 @@ object AzamAdhanScheduler {
     val appContext = context.applicationContext
     cancelAlarms(appContext)
     val config = BlockerStore.parse(appContext)
-    if (!config.enabled || !config.adhanSound) {
+    if (!config.adhanSound || config.adhanPrayers.isEmpty()) {
       AzamAdhanPlaybackService.stop(appContext)
       return
     }
     val activeEntryId = BlockerStore.activeAdhanEntryId(appContext)
     val activeEntry = if (activeEntryId.isBlank()) null else BlockerStore.findScheduleEntry(appContext, activeEntryId)
-    if (activeEntryId.isNotBlank() && (activeEntry == null || !config.blockedPrayers.contains(activeEntry.prayer) || config.completedCheckins.contains(activeEntry.id))) {
+    if (activeEntryId.isNotBlank() && (activeEntry == null || !config.adhanPrayers.contains(activeEntry.prayer) || config.completedCheckins.contains(activeEntry.id))) {
       AzamAdhanPlaybackService.stop(appContext)
     }
 
@@ -43,7 +43,7 @@ object AzamAdhanScheduler {
     config.schedule
       .asSequence()
       .filter { allowedDates.contains(it.date) }
-      .filter { config.blockedPrayers.contains(it.prayer) }
+      .filter { config.adhanPrayers.contains(it.prayer) }
       .filterNot { config.completedCheckins.contains(it.id) }
       .mapNotNull { entry -> BlockerStore.prayerMillis(appContext, entry)?.let { entry to it } }
       .filter { (_, prayerMillis) -> prayerMillis > now }

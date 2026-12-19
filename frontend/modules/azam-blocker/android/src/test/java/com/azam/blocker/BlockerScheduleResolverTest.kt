@@ -32,12 +32,16 @@ class BlockerScheduleResolverTest {
   }
 
   @Test
-  fun futurePrayerDoesNotReplaceAnEarlierUnfinishedWindowBeforeItsReminder() {
+  fun unfinishedWindowClosesFortyFiveMinutesAfterThePrayerTime() {
     val asar = entry("Asar", "15:01")
     val magrib = entry("Magrib", "17:50")
     val config = config(schedule = listOf(asar, magrib))
 
-    assertEquals(asar, BlockerScheduleResolver.activeEntry(config, instant("2026-10-01 17:40")))
+    assertEquals(asar, BlockerScheduleResolver.activeEntry(config, instant("2026-10-01 15:45")))
+    assertNull(BlockerScheduleResolver.activeEntry(config, instant("2026-10-01 15:46")))
+    assertNull(BlockerScheduleResolver.activeEntry(config, instant("2026-10-01 17:40")))
+    // The window's end is a wake-up too, so a pause screen still open at that moment is taken down.
+    assertEquals(instant("2026-10-01 15:46"), BlockerScheduleResolver.nextBoundaryMillis(config, instant("2026-10-01 15:30")))
   }
 
   @Test
@@ -48,7 +52,8 @@ class BlockerScheduleResolverTest {
     assertEquals(boundary, BlockerScheduleResolver.nextBoundaryMillis(config, boundary - 1))
     assertNull(BlockerScheduleResolver.activeEntry(config, boundary - 1))
     assertEquals(magrib, BlockerScheduleResolver.activeEntry(config, boundary))
-    assertNull(BlockerScheduleResolver.nextBoundaryMillis(config, boundary))
+    assertEquals(instant("2026-10-01 18:35"), BlockerScheduleResolver.nextBoundaryMillis(config, boundary))
+    assertNull(BlockerScheduleResolver.nextBoundaryMillis(config, instant("2026-10-01 18:35")))
   }
 
   @Test

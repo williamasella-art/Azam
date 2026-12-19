@@ -4,12 +4,14 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useApp } from '@/src/AppContext';
 import { makeStyles, useTheme } from '@/src/theme';
 import { IMG } from '@/src/assets';
-import { Badge, Button, Card, Icon, Page, Paper, T, Tap } from '@/src/components/ui';
+import { Art, Badge, Button, Card, Icon, Page, Paper, T, Tap } from '@/src/components/ui';
 import { useI18n } from '@/src/i18n';
 import { screenText } from '@/src/screenText';
+import { QUIET_SCROLL } from '@/src/scroll';
 
 type Step = { id: string; title: string; text: string; dua?: { arab: string; latin?: string; arti: string; label?: string } };
 type Phase = { key: string; title: string; short: string; icon: string; intro: string; steps: Step[] };
+const TALBIYAH_LATIN_EN = 'Labbayk Allahumma labbayk, labbayka la sharika laka labbayk, innal-hamda wan-ni’mata laka wal-mulk, la sharika lak.';
 const TALBIYAH = { label: 'Talbiyah', arab: 'لَبَّيْكَ اللَّهُمَّ لَبَّيْكَ، لَبَّيْكَ لَا شَرِيْكَ لَكَ لَبَّيْكَ، إِنَّ الْحَمْدَ وَالنِّعْمَةَ لَكَ وَالْمُلْكَ، لَا شَرِيْكَ لَكَ', latin: 'Labbaik Allahumma labbaik, labbaika la syarika laka labbaik, innal hamda wan ni’mata laka wal mulk, la syarika lak.', arti: 'Aku datang memenuhi panggilan-Mu ya Allah. Tiada sekutu bagi-Mu. Sungguh segala puji, nikmat, dan kerajaan adalah milik-Mu.' };
 export const HAJJ_PHASES: Phase[] = [
   { key: 'persiapan', title: 'Persiapan sebelum berangkat', short: 'Persiapan', icon: 'briefcase-outline', intro: 'Bekal ilmu, fisik, dan hati sebelum menuju Tanah Suci.', steps: [
@@ -50,7 +52,7 @@ export function Hajj() {
     const t = !isId ? tx.steps[step.id] : undefined;
     return { title: t?.title || step.title, text: t?.text || step.text, duaLabel: t?.duaLabel || step.dua?.label, arti: t?.arti || step.dua?.arti };
   };
-  const done: string[] = settings.hajj_done || [];
+  const done: string[] = useMemo(() => settings.hajj_done || [], [settings.hajj_done]);
   const nextStep = useMemo(() => ALL_STEPS.find(step => !done.includes(step.id)), [done]);
   const [phaseKey, setPhaseKey] = useState(() => HAJJ_PHASES.find(p => p.steps.some(st => st.id === nextStep?.id))?.key || 'persiapan');
   const [open, setOpen] = useState<string | null>(nextStep?.id || null); const [showForbidden, setShowForbidden] = useState(false);
@@ -71,12 +73,12 @@ export function Hajj() {
         <T size={11} color={colors.heroMuted}>{nextStep && nextPhase ? tx.nextStepOf(phaseTx(nextPhase.key, nextPhase).short) : tx.allDoneSub}</T>
         <View style={s.progressRow}><View style={s.track}><View style={[s.fill, { width: `${percent}%` }]} /></View><T testID="hajj-progress-label" size={11} weight="700" color={colors.heroInk}>{done.length}/{ALL_STEPS.length} · {percent}%</T></View>
       </View></ImageBackground>
-    <View style={s.chipRow}><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>{HAJJ_PHASES.map(p => { const on = p.key === phaseKey; const count = p.steps.filter(st => done.includes(st.id)).length; return <Tap key={p.key} testID={`hajj-phase-${p.key}`} onPress={() => setPhaseKey(p.key)} style={[s.chip, on && s.chipOn]} accessibilityState={{ selected: on }}><Icon name={p.icon} size={15} color={on ? colors.onBrandPrimary : colors.onSurfaceTertiary} /><T size={12} weight="600" color={on ? colors.onBrandPrimary : colors.onSurfaceTertiary}>{phaseTx(p.key, p).short}</T><View style={[s.count, on && { backgroundColor: colors.glassStrong }]}><T size={9} weight="800" color={on ? colors.onBrandPrimary : colors.onSurfaceTertiary}>{count}/{p.steps.length}</T></View></Tap>; })}</ScrollView></View>
+    <View style={s.chipRow}><ScrollView scrollEventThrottle={QUIET_SCROLL} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>{HAJJ_PHASES.map(p => { const on = p.key === phaseKey; const count = p.steps.filter(st => done.includes(st.id)).length; return <Tap key={p.key} testID={`hajj-phase-${p.key}`} onPress={() => setPhaseKey(p.key)} style={[s.chip, on && s.chipOn]} accessibilityState={{ selected: on }}><Icon name={p.icon} size={15} color={on ? colors.goldInk : colors.onSurfaceTertiary} /><T size={12} weight="600" color={on ? colors.goldInk : colors.onSurfaceTertiary}>{phaseTx(p.key, p).short}</T><View style={[s.count, on && { backgroundColor: colors.actionSoft }]}><T size={9} weight="800" color={on ? colors.onActionSoft : colors.onSurfaceTertiary}>{count}/{p.steps.length}</T></View></Tap>; })}</ScrollView></View>
     <T size={12} muted style={{ paddingHorizontal: 4 }}>{phaseTx(phase.key, phase).intro}</T>
     <View style={s.timeline}>{phase.steps.map((step, i) => { const isDone = done.includes(step.id); const isOpen = open === step.id; const isNext = nextStep?.id === step.id; const st = stepTx(step); return <View key={step.id} style={s.stepRow}>
-      <View style={s.rail}><Tap testID={`hajj-step-check-${step.id}`} onPress={() => toggle(step.id)} style={[s.checkbox, isDone && s.checkboxDone, isNext && !isDone && s.checkboxNext]} accessibilityRole="checkbox" accessibilityState={{ checked: isDone }}>{isDone ? <Icon name="checkmark" size={16} color={colors.onSuccess} /> : <T size={12} weight="800" color={isNext ? colors.onBrandPrimary : colors.onSurfaceTertiary}>{i + 1}</T>}</Tap>{i < phase.steps.length - 1 && <View style={[s.line, isDone && { backgroundColor: colors.success }]} />}</View>
+      <View style={s.rail}><Tap testID={`hajj-step-check-${step.id}`} onPress={() => toggle(step.id)} style={[s.checkbox, isDone && s.checkboxDone, isNext && !isDone && s.checkboxNext]} accessibilityRole="checkbox" accessibilityState={{ checked: isDone }}>{isDone ? <Icon name="checkmark" size={16} color={colors.onSuccess} /> : <T size={12} weight="800" color={isNext ? colors.goldInk : colors.onSurfaceTertiary}>{i + 1}</T>}</Tap>{i < phase.steps.length - 1 && <View style={[s.line, isDone && { backgroundColor: colors.success }]} />}</View>
       <Card style={[s.stepCard, isNext && !isDone && s.stepNext, isDone && s.stepDone]}>
-        <Tap testID={`hajj-step-${step.id}`} onPress={() => setOpen(isOpen ? null : step.id)} style={s.stepHead}><View style={{ flex: 1, gap: 2 }}>{isNext && !isDone && <T size={9} weight="800" color={colors.onBrandSecondary}>{tx.nextStepTag}</T>}<T size={14} weight="700" color={isDone ? colors.muted : colors.onSurface} style={isDone && { textDecorationLine: 'line-through' }}>{st.title}</T></View><Icon name={isOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.muted} /></Tap>
+        <Tap testID={`hajj-step-${step.id}`} onPress={() => setOpen(isOpen ? null : step.id)} style={s.stepHead}><View style={{ flex: 1, gap: 2 }}>{isNext && !isDone && <T size={9} weight="800" color={colors.onActionSoft}>{tx.nextStepTag}</T>}<T size={14} weight="700" color={isDone ? colors.muted : colors.onSurface} style={isDone && { textDecorationLine: 'line-through' }}>{st.title}</T></View><Icon name={isOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.muted} /></Tap>
         {isOpen && <View style={{ gap: 12 }}>
           <T size={13} style={{ lineHeight: 20 }}>{st.text}</T>
           {step.dua && <Paper style={s.dua}><T size={10} weight="800" color={colors.brandDeep}>{(st.duaLabel || 'Doa').toUpperCase()}</T><T arabic paper size={22} style={{ textAlign: 'right', lineHeight: 40 }}>{step.dua.arab}</T>{step.dua.latin && <T paper size={12} weight="600" style={{ fontStyle: 'italic' }}>{step.dua.latin}</T>}<T paper muted size={12}>“{st.arti}”</T></Paper>}
@@ -84,9 +86,9 @@ export function Hajj() {
         </View>}
       </Card>
     </View>; })}</View>
-    <Card style={{ gap: 12 }}><Tap testID="hajj-forbidden-toggle" onPress={() => setShowForbidden(v => !v)} style={s.stepHead}><Icon name="ban-outline" size={20} color={colors.error} /><T size={14} weight="700" style={{ flex: 1 }}>{tx.forbiddenTitle}</T><Icon name={showForbidden ? 'chevron-up' : 'chevron-down'} size={18} color={colors.muted} /></Tap>
+    <Card style={{ gap: 12 }}><Tap testID="hajj-forbidden-toggle" onPress={() => setShowForbidden(v => !v)} style={s.stepHead}><Art name="ban-outline" size={28} /><T size={14} weight="700" style={{ flex: 1 }}>{tx.forbiddenTitle}</T><Icon name={showForbidden ? 'chevron-up' : 'chevron-down'} size={18} color={colors.muted} /></Tap>
       {showForbidden && forbidden.map((item, i) => <View key={item} style={s.forbiddenRow}><View style={s.num}><T size={11} weight="800" color={colors.onBrandPrimary}>{i + 1}</T></View><T size={13} style={{ flex: 1, lineHeight: 20 }}>{item}</T></View>)}</Card>
-    <Paper style={{ gap: 8, alignItems: 'center' }}><T size={10} weight="800" color={colors.brandDeep}>{tx.talbiyah}</T><T arabic paper size={24} style={{ textAlign: 'center', lineHeight: 44 }}>{TALBIYAH.arab}</T><T paper muted size={12} style={{ textAlign: 'center' }}>“{isId ? TALBIYAH.arti : tx.talbiyahArti}”</T></Paper>
+    <Paper style={{ gap: 8, alignItems: 'center' }}><T size={10} weight="800" color={colors.brandDeep}>{tx.talbiyah}</T><T arabic paper size={24} style={{ textAlign: 'center', lineHeight: 44 }}>{TALBIYAH.arab}</T>{lang !== 'ar' && <T testID="hajj-talbiyah-latin" paper size={13} weight="600" color={colors.brandDeep} style={{ textAlign: 'center', fontStyle: 'italic', lineHeight: 20 }}>{lang === 'en' ? TALBIYAH_LATIN_EN : TALBIYAH.latin}</T>}<T paper muted size={12} style={{ textAlign: 'center' }}>“{isId ? TALBIYAH.arti : tx.talbiyahArti}”</T></Paper>
     {done.length > 0 && <Button testID="hajj-reset-button" title={tx.resetButton} variant="secondary" icon="refresh-outline" onPress={reset} />}
     <T muted size={10} style={{ textAlign: 'center' }}>{tx.footer}</T>
   </Page>;
@@ -94,8 +96,8 @@ export function Hajj() {
 const useStyles = makeStyles(c => ({
   hero: { height: 220, borderRadius: 28, justifyContent: 'flex-end' }, shade: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 28 },
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 }, track: { flex: 1, height: 8, borderRadius: 4, backgroundColor: c.glassStrong, overflow: 'hidden' }, fill: { height: '100%', borderRadius: 4, backgroundColor: c.gold },
-  chipRow: { height: 56, flexShrink: 0 }, chips: { gap: 8, alignItems: 'center', paddingHorizontal: 2 }, chip: { height: 36, flexShrink: 0, paddingHorizontal: 12, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.glass, borderWidth: 1, borderColor: c.border }, chipOn: { backgroundColor: c.brandPrimary, borderColor: c.brandPrimary }, count: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8, backgroundColor: c.surfaceTertiary },
-  timeline: { gap: 0 }, stepRow: { flexDirection: 'row', gap: 12, alignItems: 'stretch' }, rail: { width: 36, alignItems: 'center' }, checkbox: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: c.borderStrong, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' }, checkboxDone: { backgroundColor: c.success, borderColor: c.success }, checkboxNext: { backgroundColor: c.brandPrimary, borderColor: c.brandPrimary }, line: { flex: 1, width: 2, backgroundColor: c.borderStrong, marginVertical: 4 },
-  stepCard: { flex: 1, gap: 12, marginBottom: 12, padding: 14 }, stepNext: { borderColor: c.brandTertiary, backgroundColor: c.brandSecondary }, stepDone: { opacity: 0.85 }, stepHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 36 },
+  chipRow: { height: 56, flexShrink: 0 }, chips: { gap: 8, alignItems: 'center', paddingHorizontal: 2 }, chip: { height: 36, flexShrink: 0, paddingHorizontal: 12, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.glass, borderWidth: 1, borderColor: c.border }, chipOn: { backgroundColor: c.gold, borderColor: c.gold }, count: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8, backgroundColor: c.surfaceTertiary },
+  timeline: { gap: 0 }, stepRow: { flexDirection: 'row', gap: 12, alignItems: 'stretch' }, rail: { width: 36, alignItems: 'center' }, checkbox: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: c.borderStrong, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' }, checkboxDone: { backgroundColor: c.success, borderColor: c.success }, checkboxNext: { backgroundColor: c.gold, borderColor: c.gold }, line: { flex: 1, width: 2, backgroundColor: c.borderStrong, marginVertical: 4 },
+  stepCard: { flex: 1, gap: 12, marginBottom: 12, padding: 14 }, stepNext: { borderColor: c.gold, backgroundColor: c.actionSoft }, stepDone: { opacity: 0.85 }, stepHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 36 },
   dua: { gap: 8 }, forbiddenRow: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' }, num: { width: 26, height: 26, borderRadius: 9, backgroundColor: c.brandPrimary, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
 }));

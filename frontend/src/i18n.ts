@@ -1,4 +1,13 @@
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
+import { DevSettings, I18nManager, Platform } from 'react-native';
+import { MORE, type MoreKeys } from './i18n-more';
+import { UI1, type Ui1Keys } from './i18n-ui1';
+import { UI2, type Ui2Keys } from './i18n-ui2';
+import { UI3, type Ui3Keys } from './i18n-ui3';
+import { UI4, type Ui4Keys } from './i18n-ui4';
+import { UI5, type Ui5Keys } from './i18n-ui5';
+import { UI6, type Ui6Keys } from './i18n-ui6';
+import { SEDEKAH_TEXT, type SedekahKeys } from './i18n-sedekah';
 
 export type Lang = 'id' | 'en' | 'ms' | 'ar';
 export const LANGUAGES: { key: Lang; label: string; native: string; locale: string; flag: string }[] = [
@@ -11,6 +20,7 @@ export const LANGUAGES: { key: Lang; label: string; native: string; locale: stri
 const id = {
   // tabs & common
   'tab.home': 'Beranda', 'tab.qibla': 'Kiblat', 'tab.focus': 'Blocker', 'tab.quran': 'Al-Qur’an', 'tab.progress': 'Progres',
+  "status.ontime": "Tepat waktu", "status.late": "Terlambat", "status.qadha": "Qadha", "status.missed": "Terlewat", "status.ontimeSub": "Dikerjakan dalam waktunya", "status.lateSub": "Masih dalam waktu, tapi tertunda", "status.qadhaSub": "Diganti setelah waktunya habis", "reason.title": "Apa yang bikin tertunda? (opsional)", "reason.kerja": "Kerja/Kuliah", "reason.tidur": "Ketiduran", "reason.lupa": "Lupa", "reason.perjalanan": "Perjalanan", "reason.gawai": "Keasyikan HP", "reason.lainnya": "Lainnya", "checkin.title": "Catat salat {prayer}", "checkin.save": "Catat salat", "checkin.update": "Simpan perubahan", "checkin.undo": "Batalkan catatan", "checkin.upcoming": "Waktu {prayer} belum masuk ({time}). Catat setelah kamu salat, ya.", "checkin.note": "Semua status tetap menjaga streak. Yang penting kamu salat.", "checkin.status": "Status: {status}", "checkin.change": "Ubah status", "uzur.title": "Mode Uzur", "uzur.ask": "Berhalangan?", "uzur.intro": "Lagi berhalangan? Aktifkan Mode Uzur: blocker dijeda dan streak-mu tetap aman, tanpa harus berbohong ke aplikasi.", "uzur.haid": "Haid", "uzur.haidSub": "Tidak wajib salat. Streak dibekukan.", "uzur.nifas": "Nifas", "uzur.nifasSub": "Tidak wajib salat. Streak dibekukan.", "uzur.safar": "Safar (perjalanan)", "uzur.safarSub": "Boleh jamak & qashar. Blocker dijeda.", "uzur.sakit": "Sakit", "uzur.sakitSub": "Salat semampunya. Blocker dijeda.", "uzur.active": "Mode Uzur aktif · {mode}", "uzur.activeSub": "Sejak {date} · blocker dijeda, streak aman", "uzur.end": "Akhiri Mode Uzur", "uzur.private": "Hanya kamu yang tahu. Tidak dibagikan ke siapa pun.", "uzur.day": "Hari uzur", "uzur.started": "Mode Uzur aktif. Semoga lekas kembali seperti biasa.", "uzur.ended": "Mode Uzur selesai. Selamat kembali!", "offset.title": "Koreksi waktu salat", "offset.intro": "Samakan dengan jadwal masjid terdekat. Geser tiap waktu hingga ±30 menit. Blocker, notifikasi, dan widget ikut menyesuaikan.", "offset.reset": "Atur ulang", "offset.row": "Koreksi waktu salat", "offset.rowSub": "Cocokkan dengan masjid setempat", "offset.changed": "{n} waktu dikoreksi", "offset.saved": "Koreksi waktu disimpan.", "insight.title": "Insight 30 hari", "insight.mix": "Kualitas salat", "insight.missedMost": "Paling sering terlewat", "insight.reasons": "Penyebab tertunda", "insight.empty": "Catat salat beberapa hari untuk melihat polamu.", "insight.allGood": "Tidak ada yang terlewat. MasyaAllah!", "insight.ontimeRate": "{n}% tepat waktu", "insight.days": "{n} hari tercatat", "insight.focus": "Fokus minggu ini: {prayer}",
   'common.settings': 'Pengaturan', 'common.close': 'Tutup', 'common.save': 'Simpan', 'common.cancel': 'Batal', 'common.ok': 'Mengerti', 'common.days': 'hari', 'common.pro': 'PRO', 'common.soon': 'Segera hadir', 'common.active': 'Aktif', 'common.inactive': 'Nonaktif', 'common.minutes': 'menit', 'common.tryAgain': 'Coba lagi', 'common.retry': 'Jadwal belum tersedia. Ketuk untuk mencoba lagi.',
   'prayer.Subuh': 'Subuh', 'prayer.Zuhur': 'Zuhur', 'prayer.Asar': 'Asar', 'prayer.Magrib': 'Magrib', 'prayer.Isya': 'Isya',
   // home
@@ -24,7 +34,7 @@ const id = {
   // settings
   'settings.title': 'Pengaturan', 'settings.subtitle': 'Azam, sesuai kenyamananmu.', 'settings.guest': 'Menjelajah tanpa akun', 'settings.changePhoto': 'Ganti foto', 'settings.addPhoto': 'Tambah foto', 'settings.removePhoto': 'Hapus foto', 'settings.photoSaved': 'Foto profil diperbarui.', 'settings.photoRemoved': 'Foto profil dihapus.', 'settings.photoPermission': 'Izin galeri diperlukan untuk memilih foto.', 'settings.openSettings': 'Buka Pengaturan izin', 'settings.editName': 'Ubah nama',
   'settings.androidGroup': 'Izin perangkat Android', 'settings.androidAccessibility': 'Aksesibilitas pemblokir', 'settings.androidModuleMissing': 'Modul native tidak tersedia', 'settings.androidBlockerExcluded': 'Layanan pemblokir tidak disertakan di build ini', 'settings.androidChecking': 'Memeriksa status…', 'settings.androidUnavailable': 'Tidak tersedia pada build ini', 'settings.androidBlockerOn': 'Izin aktif · pemblokir ON', 'settings.androidPermissionOnly': 'Izin aktif · pemblokir belum ON', 'settings.androidPermissionMissing': 'Izin belum diberikan', 'settings.androidExactAlarm': 'Izin jadwal alarm tepat', 'settings.androidNativeOnly': 'Hanya tersedia di APK native', 'settings.androidExactNotRequired': 'Tidak diperlukan pada versi Android ini', 'settings.androidExactGranted': 'Diizinkan · jadwal tepat', 'settings.androidExactDenied': 'Belum diizinkan · alarm dapat terlambat', 'settings.androidExactOpen': 'Buka pengaturan alarm tepat', 'settings.androidPowerGuide': 'Autostart & hemat baterai', 'settings.androidPowerGuideSub': 'Panduan agar alarm dan pemblokir lebih andal', 'settings.powerGuideTitle': 'Izinkan Azam berjalan di latar belakang', 'settings.powerGuideMessage': 'Agar alarm dan pemblokir lebih andal di Xiaomi, atur izin perangkat berikut:\n\n1. Buka Info aplikasi Azam, lalu aktifkan Autostart jika pilihan ini tersedia.\n2. Buka Penghemat baterai dan pilih Tanpa batasan.\n3. Jika tersedia, kunci Azam dari layar aplikasi terbaru agar tidak dibersihkan otomatis.\n\nNama dan letak menu dapat berbeda pada MIUI atau HyperOS. Pengaturan ini membantu, tetapi Android tetap dapat menunda pekerjaan background saat Doze atau mode hemat daya.', 'settings.powerGuideAction': 'Buka info aplikasi',
-  'settings.worship': 'Preferensi ibadah', 'settings.location': 'Lokasi & jadwal salat', 'settings.notifications': 'Notifikasi salat', 'settings.notifOn': 'Izin diaktifkan', 'settings.notifOff': 'Ketuk untuk mengatur izin', 'settings.notifGranted': 'Notifikasi aktif', 'settings.notifDenied': 'Izin perangkat dicabut', 'settings.notifUndetermined': 'Notifikasi belum diaktifkan', 'settings.notifUnsupported': 'Tidak tersedia di web', 'settings.adhan': 'Suara azan', 'settings.adhanOn': 'Azan berkumandang saat waktu salat tiba', 'settings.adhanOff': 'Hanya pengingat tanpa suara azan', 'settings.adhanTest': 'Tes suara adzan', 'settings.adhanTestPlaying': 'Memutar tes suara adzan.', 'settings.adhanTestOff': 'Aktifkan suara adzan terlebih dahulu.', 'settings.adhanTestNative': 'Memutar preview adzan native.', 'settings.adhanTestFallback': 'Memutar preview adzan di aplikasi.', 'settings.adhanPause': 'Jeda suara azan', 'settings.adhanResume': 'Lanjutkan suara azan', 'settings.adhanStop': 'Hentikan suara azan', 'settings.adhanStopped': 'Preview suara azan dihentikan.',
+  'settings.worship': 'Preferensi ibadah', 'settings.location': 'Lokasi & jadwal salat', 'settings.notifications': 'Notifikasi salat', 'settings.notifOn': 'Izin diaktifkan', 'settings.notifOff': 'Ketuk untuk mengatur izin', 'settings.notifGranted': 'Notifikasi aktif', 'settings.notifDenied': 'Izin perangkat dicabut', 'settings.notifUndetermined': 'Notifikasi belum diaktifkan', 'settings.notifUnsupported': 'Tidak tersedia di web', 'settings.adhan': 'Suara azan', 'settings.adhanOn': 'Azan berkumandang saat waktu salat tiba', 'settings.adhanOff': 'Hanya pengingat tanpa suara azan', 'settings.adhanTest': 'Tes suara adzan', 'settings.adhanTestSubuh': 'Tes adzan Subuh', 'settings.adhanTestPlaying': 'Memutar tes suara adzan.', 'settings.adhanTestOff': 'Aktifkan suara adzan terlebih dahulu.', 'settings.adhanTestNative': 'Memutar preview adzan native.', 'settings.adhanTestFallback': 'Memutar preview adzan di aplikasi.', 'settings.adhanPause': 'Jeda suara azan', 'settings.adhanResume': 'Lanjutkan suara azan', 'settings.adhanStop': 'Hentikan suara azan', 'settings.adhanStopped': 'Preview suara azan dihentikan.',
   'settings.sunnah': 'Pengingat salat sunah', 'settings.sunnahValue': '{n} aktif · Tahajud, Dhuha, Witir, Rawatib', 'settings.blockBefore': 'Blokir sebelum azan', 'settings.blockValue': '{n} menit · atur di App Blocker', 'settings.alarm': 'Alarm dzikir', 'settings.alarmValue': '{n} alarm aktif · tanggal, jam & pengulangan', 'settings.gender': 'Jenis kelamin', 'settings.male': 'Laki-laki', 'settings.female': 'Perempuan', 'settings.unset': 'Belum diatur',
   'settings.display': 'Tampilan & kenyamanan', 'settings.language': 'Bahasa / Language', 'settings.dark': 'Mode malam', 'settings.darkSub': 'Biru lebih pekat · fitur Pro', 'settings.ambient': 'Suasana tenang', 'settings.ambientValue': 'Hujan {r}% · Kucing {c}% · ramah ADHD', 'settings.widget': 'Widget & ikon', 'settings.widgetSub': 'Pratinjau desain Pro', 'settings.widgetNative': 'Tersedia di APK native · tambah dari launcher', 'settings.widgetPreview': 'Pratinjau web/Expo Go', 'settings.ads': 'Tentang iklan', 'settings.adsSub': 'Belum ada iklan pada versi ini',
   'settings.about': 'Tentang Azam', 'settings.guide': 'Lihat lagi cara penggunaan', 'settings.privacy': 'Privasi & sumber data', 'settings.version': 'Azam – App Blocker', 'settings.versionSub': 'Versi 2.1 · Dengan niat baik', 'settings.logout': 'Keluar dari sesi', 'settings.footer': 'Dibuat untuk jeda yang lebih bermakna.',
@@ -41,7 +51,7 @@ const id = {
   'pro.f.sound': 'Suara premium', 'pro.f.verse': 'Jeda dengan ayat', 'pro.f.verseText': 'Layar jeda salat menampilkan ayat harian.', 'pro.f.demo': 'Demonstrasi',
   'pro.f.widget': 'Widget layar kunci', 'pro.f.widgetText': 'Ayat harian & hitung mundur azan.', 'pro.f.widgetBadge': 'Lihat desain',
   'pro.f.hajj': 'Haji & Umrah', 'pro.f.hajjText': 'Panduan bertahap: persiapan, umrah, haji, doa.', 'pro.f.hajjBadge': 'Buka panduan',
-  'pro.f.rakaat': 'Penghitung rakaat', 'pro.f.rakaatText': 'Riset sensor · belum tersedia.', 'pro.f.concept': 'Konsep',
+  'pro.f.rakaat': 'Penghitung rakaat', 'pro.f.rakaatText': 'Sensor cahaya, tanpa kamera.', 'pro.f.concept': 'Konsep',
   'pro.c.basic': 'Jadwal salat, Al-Qur’an, kiblat, streak', 'pro.c.ambient': 'Hujan & kucing (volume)', 'pro.c.sunnah': 'Pengingat salat sunah + niat', 'pro.c.dark': 'Mode malam', 'pro.c.sound': 'Suara premium: petir, ombak, api, burung', 'pro.c.verse': 'Jeda salat dengan ayat', 'pro.c.hajj': 'Panduan Haji & Umrah', 'pro.c.ads': 'Bebas iklan selamanya',
   // sunnah
   'sunnah.title': 'Salat sunah', 'sunnah.subtitle': 'Pengingat lembut & niat yang siap dibaca.', 'sunnah.proNote': 'Pengingat memerlukan Pro aktif. Lihat paket dan kelayakan trial di Azam Pro.', 'sunnah.enablePro': 'Buka Azam Pro', 'sunnah.reminder': 'Pengingat', 'sunnah.niat': 'NIAT', 'sunnah.time': 'Perkiraan waktu', 'sunnah.rakaat': 'rakaat', 'sunnah.on': 'Pengingat {name} aktif.', 'sunnah.off': 'Pengingat {name} dimatikan.', 'sunnah.notifHint': 'Pengingat dikirim lewat notifikasi HP saat Azam telah diberi izin notifikasi.', 'sunnah.needNotif': 'Izin notifikasi belum aktif · atur di Pengaturan → Notifikasi salat.', 'sunnah.footer': 'Waktu dihitung dari jadwal salat lokasimu. Ikuti pembimbing setempat untuk fikih yang lebih rinci.',
@@ -63,6 +73,7 @@ type Keys = keyof typeof id;
 
 const en: Record<Keys, string> = {
   'tab.home': 'Home', 'tab.qibla': 'Qibla', 'tab.focus': 'Blocker', 'tab.quran': 'Qur’an', 'tab.progress': 'Progress',
+  "status.ontime": "On time", "status.late": "Late", "status.qadha": "Qada", "status.missed": "Missed", "status.ontimeSub": "Prayed within its time", "status.lateSub": "Still in time, but delayed", "status.qadhaSub": "Made up after its time ended", "reason.title": "What delayed it? (optional)", "reason.kerja": "Work/Study", "reason.tidur": "Overslept", "reason.lupa": "Forgot", "reason.perjalanan": "Travel", "reason.gawai": "Phone distraction", "reason.lainnya": "Other", "checkin.title": "Log {prayer}", "checkin.save": "Log prayer", "checkin.update": "Save changes", "checkin.undo": "Undo this log", "checkin.upcoming": "{prayer} has not started yet ({time}). Log it after you pray.", "checkin.note": "Every status keeps your streak. What matters is that you prayed.", "checkin.status": "Status: {status}", "checkin.change": "Change status", "uzur.title": "Excuse mode", "uzur.ask": "Excused?", "uzur.intro": "Can’t pray as usual? Turn on Excuse mode: the blocker pauses and your streak stays safe, with no need to lie to the app.", "uzur.haid": "Period", "uzur.haidSub": "Prayer not required. Streak frozen.", "uzur.nifas": "Postnatal bleeding", "uzur.nifasSub": "Prayer not required. Streak frozen.", "uzur.safar": "Travelling", "uzur.safarSub": "Combining and shortening allowed. Blocker paused.", "uzur.sakit": "Ill", "uzur.sakitSub": "Pray as you are able. Blocker paused.", "uzur.active": "Excuse mode on · {mode}", "uzur.activeSub": "Since {date} · blocker paused, streak safe", "uzur.end": "End excuse mode", "uzur.private": "Only you can see this. It is never shared.", "uzur.day": "Excused day", "uzur.started": "Excuse mode is on. May things be back to normal soon.", "uzur.ended": "Excuse mode ended. Welcome back!", "offset.title": "Adjust prayer times", "offset.intro": "Match your local mosque. Shift each prayer by up to ±30 minutes. The blocker, notifications and widgets follow.", "offset.reset": "Reset", "offset.row": "Prayer time correction", "offset.rowSub": "Match your local mosque", "offset.changed": "{n} prayers adjusted", "offset.saved": "Prayer times adjusted.", "insight.title": "30-day insights", "insight.mix": "Prayer quality", "insight.missedMost": "Missed most", "insight.reasons": "What delays you", "insight.empty": "Log a few days of prayers to see your pattern.", "insight.allGood": "Nothing missed. MashaAllah!", "insight.ontimeRate": "{n}% on time", "insight.days": "{n} days tracked", "insight.focus": "This week’s focus: {prayer}",
   'common.settings': 'Settings', 'common.close': 'Close', 'common.save': 'Save', 'common.cancel': 'Cancel', 'common.ok': 'Got it', 'common.days': 'days', 'common.pro': 'PRO', 'common.soon': 'Coming soon', 'common.active': 'On', 'common.inactive': 'Off', 'common.minutes': 'min', 'common.tryAgain': 'Try again', 'common.retry': 'Schedule unavailable. Tap to retry.',
   'prayer.Subuh': 'Fajr', 'prayer.Zuhur': 'Dhuhr', 'prayer.Asar': 'Asr', 'prayer.Magrib': 'Maghrib', 'prayer.Isya': 'Isha',
   'home.morning': 'Good morning', 'home.noon': 'Good afternoon', 'home.afternoon': 'Good afternoon', 'home.night': 'Good evening', 'home.friend': 'Friend', 'home.brother': 'Brother', 'home.sister': 'Sister',
@@ -74,7 +85,7 @@ const en: Record<Keys, string> = {
   'home.eventToday': 'TODAY', 'home.eventIn': '{n} DAYS LEFT', 'home.source': 'Confirm with your local mosque.', 'home.initialLocation': '(default location)',
   'settings.title': 'Settings', 'settings.subtitle': 'Azam, the way you like it.', 'settings.guest': 'Browsing as guest', 'settings.changePhoto': 'Change photo', 'settings.addPhoto': 'Add photo', 'settings.removePhoto': 'Remove photo', 'settings.photoSaved': 'Profile photo updated.', 'settings.photoRemoved': 'Profile photo removed.', 'settings.photoPermission': 'Photo library permission is needed to pick a photo.', 'settings.openSettings': 'Open permission settings', 'settings.editName': 'Edit name',
   'settings.androidGroup': 'Android permissions', 'settings.androidAccessibility': 'Blocker accessibility', 'settings.androidModuleMissing': 'Native module unavailable', 'settings.androidBlockerExcluded': 'Blocker service is excluded from this build', 'settings.androidChecking': 'Checking status…', 'settings.androidUnavailable': 'Unavailable in this build', 'settings.androidBlockerOn': 'Permission enabled · blocker ON', 'settings.androidPermissionOnly': 'Permission enabled · blocker not ON', 'settings.androidPermissionMissing': 'Permission not granted', 'settings.androidExactAlarm': 'Exact alarm permission', 'settings.androidNativeOnly': 'Available only in the native APK', 'settings.androidExactNotRequired': 'Not required on this Android version', 'settings.androidExactGranted': 'Allowed · exact schedule', 'settings.androidExactDenied': 'Not allowed · alarms may be delayed', 'settings.androidExactOpen': 'Open exact alarm settings', 'settings.androidPowerGuide': 'Autostart & battery saver', 'settings.androidPowerGuideSub': 'Guide to improve alarm and blocker reliability', 'settings.powerGuideTitle': 'Allow Azam to run in the background', 'settings.powerGuideMessage': 'To improve alarm and blocker reliability on Xiaomi, review these device settings:\n\n1. Open Azam app info and enable Autostart if available.\n2. Open Battery saver and choose No restrictions.\n3. If available, lock Azam in Recent apps so the system does not clear it automatically.\n\nMenu names can vary across MIUI and HyperOS. These settings help, but Android may still defer background work in Doze or Battery Saver.', 'settings.powerGuideAction': 'Open app info',
-  'settings.worship': 'Worship preferences', 'settings.location': 'Location & prayer times', 'settings.notifications': 'Prayer notifications', 'settings.notifOn': 'Permission granted', 'settings.notifOff': 'Tap to set permission', 'settings.notifGranted': 'Notifications active', 'settings.notifDenied': 'Device permission revoked', 'settings.notifUndetermined': 'Notifications not enabled', 'settings.notifUnsupported': 'Unavailable on web', 'settings.adhan': 'Adhan sound', 'settings.adhanOn': 'Adhan plays when prayer time arrives', 'settings.adhanOff': 'Reminder only, no adhan sound', 'settings.adhanTest': 'Test adhan sound', 'settings.adhanTestPlaying': 'Playing the adhan test.', 'settings.adhanTestOff': 'Turn on adhan sound first.', 'settings.adhanTestNative': 'Playing the native adhan preview.', 'settings.adhanTestFallback': 'Playing the in-app adhan preview.', 'settings.adhanPause': 'Pause adhan', 'settings.adhanResume': 'Resume adhan', 'settings.adhanStop': 'Stop adhan', 'settings.adhanStopped': 'Adhan preview stopped.',
+  'settings.worship': 'Worship preferences', 'settings.location': 'Location & prayer times', 'settings.notifications': 'Prayer notifications', 'settings.notifOn': 'Permission granted', 'settings.notifOff': 'Tap to set permission', 'settings.notifGranted': 'Notifications active', 'settings.notifDenied': 'Device permission revoked', 'settings.notifUndetermined': 'Notifications not enabled', 'settings.notifUnsupported': 'Unavailable on web', 'settings.adhan': 'Adhan sound', 'settings.adhanOn': 'Adhan plays when prayer time arrives', 'settings.adhanOff': 'Reminder only, no adhan sound', 'settings.adhanTest': 'Test adhan sound', 'settings.adhanTestSubuh': 'Test Fajr adhan', 'settings.adhanTestPlaying': 'Playing the adhan test.', 'settings.adhanTestOff': 'Turn on adhan sound first.', 'settings.adhanTestNative': 'Playing the native adhan preview.', 'settings.adhanTestFallback': 'Playing the in-app adhan preview.', 'settings.adhanPause': 'Pause adhan', 'settings.adhanResume': 'Resume adhan', 'settings.adhanStop': 'Stop adhan', 'settings.adhanStopped': 'Adhan preview stopped.',
   'settings.sunnah': 'Sunnah prayer reminders', 'settings.sunnahValue': '{n} active · Tahajjud, Duha, Witr, Rawatib', 'settings.blockBefore': 'Block before adhan', 'settings.blockValue': '{n} min · set in App Blocker', 'settings.alarm': 'Dhikr alarm', 'settings.alarmValue': '{n} active alarms · date, time & repeat', 'settings.gender': 'Gender', 'settings.male': 'Male', 'settings.female': 'Female', 'settings.unset': 'Not set',
   'settings.display': 'Display & comfort', 'settings.language': 'Language', 'settings.dark': 'Night mode', 'settings.darkSub': 'Deeper blue · Pro feature', 'settings.ambient': 'Calm ambience', 'settings.ambientValue': 'Rain {r}% · Cat {c}% · ADHD friendly', 'settings.widget': 'Widgets & icons', 'settings.widgetSub': 'Pro design preview', 'settings.widgetNative': 'Available in native APK · add from launcher', 'settings.widgetPreview': 'Web/Expo Go preview', 'settings.ads': 'About ads', 'settings.adsSub': 'No ads in this version',
   'settings.about': 'About Azam', 'settings.guide': 'Watch the guide again', 'settings.privacy': 'Privacy & data sources', 'settings.version': 'Azam – App Blocker', 'settings.versionSub': 'Version 2.1 · With good intention', 'settings.logout': 'Sign out', 'settings.footer': 'Made for a more meaningful pause.',
@@ -90,7 +101,7 @@ const en: Record<Keys, string> = {
   'pro.f.sound': 'Premium sounds', 'pro.f.verse': 'Pause with a verse', 'pro.f.verseText': 'The prayer pause screen shows the daily verse.', 'pro.f.demo': 'Demo',
   'pro.f.widget': 'Lock-screen widget', 'pro.f.widgetText': 'Daily verse & adhan countdown.', 'pro.f.widgetBadge': 'See design',
   'pro.f.hajj': 'Hajj & Umrah', 'pro.f.hajjText': 'Step-by-step guide: preparation, umrah, hajj, duas.', 'pro.f.hajjBadge': 'Open guide',
-  'pro.f.rakaat': 'Rak’ah counter', 'pro.f.rakaatText': 'Sensor research · not available yet.', 'pro.f.concept': 'Concept',
+  'pro.f.rakaat': 'Rak’ah counter', 'pro.f.rakaatText': 'Light sensor, no camera.', 'pro.f.concept': 'Concept',
   'pro.c.basic': 'Prayer times, Qur’an, qibla, streaks', 'pro.c.ambient': 'Rain & cat (volume)', 'pro.c.sunnah': 'Sunnah reminders + intentions', 'pro.c.dark': 'Night mode', 'pro.c.sound': 'Premium sounds: thunder, waves, fire, birds', 'pro.c.verse': 'Prayer pause with a verse', 'pro.c.hajj': 'Hajj & Umrah guide', 'pro.c.ads': 'Ad-free forever',
   'sunnah.title': 'Sunnah prayers', 'sunnah.subtitle': 'Gentle reminders & ready-to-read intentions.', 'sunnah.proNote': 'Reminders need active Pro. See plans and trial eligibility on Azam Pro.', 'sunnah.enablePro': 'Open Azam Pro', 'sunnah.reminder': 'Reminder', 'sunnah.niat': 'INTENTION', 'sunnah.time': 'Estimated time', 'sunnah.rakaat': 'rak’ahs', 'sunnah.on': '{name} reminder on.', 'sunnah.off': '{name} reminder off.', 'sunnah.notifHint': 'Reminders arrive as phone notifications once Azam has notification permission.', 'sunnah.needNotif': 'Notification permission is off · set it in Settings → Prayer notifications.', 'sunnah.footer': 'Times are derived from your local prayer schedule. Follow your local teacher for detailed rulings.',
   'sunnah.tahajud': 'Tahajjud', 'sunnah.tahajudDesc': 'Night prayer in the last third of the night after sleeping. 2–12 rak’ahs, closed with Witr.', 'sunnah.tahajudTime': 'Last third of the night',
@@ -106,8 +117,31 @@ const en: Record<Keys, string> = {
 };
 
 const ms: Record<Keys, string> = {
-  ...en,
+  "auth.linkGoogleBody": "Sambungkan Google untuk menyimpan nama, foto profil, kemajuan, penggera dan tetapan anda dalam akaun yang boleh dipulihkan.",
+  "auth.linkGoogleButton": "Sambung dengan Google",
+  "auth.linkGoogleTitle": "Simpan data tetamu",
+  "common.pro": "PRO",
+  "focus.title": "Penyekat Aplikasi",
+  "home.qibla": "Kiblat",
+  "home.quran": "Al-Qur’an",
+  "home.salam": "Assalamu’alaikum",
+  "pro.heroBadge": "AZAM PRO",
+  "pro.title": "Azam Pro",
+  "settings.adhanPause": "Jeda azan",
+  "settings.adhanResume": "Sambung azan",
+  "settings.adhanStop": "Hentikan azan",
+  "settings.adhanStopped": "Pratonton azan dihentikan.",
+  "settings.adhanTest": "Uji bunyi azan",
+  "settings.adhanTestSubuh": "Uji azan Subuh",
+  "settings.adhanTestFallback": "Memainkan pratonton azan dalam aplikasi.",
+  "settings.adhanTestNative": "Memainkan pratonton azan natif.",
+  "settings.adhanTestOff": "Hidupkan bunyi azan dahulu.",
+  "settings.adhanTestPlaying": "Memainkan ujian azan.",
+  "settings.linkGoogle": "Simpan akaun tetamu dengan Google",
+  "settings.linkGoogleSub": "Pastikan kemajuan dan tetapan anda kekal tersimpan",
+  "settings.version": "Azam – App Blocker",
   'tab.home': 'Utama', 'tab.qibla': 'Kiblat', 'tab.focus': 'Penyekat', 'tab.quran': 'Al-Qur’an', 'tab.progress': 'Kemajuan',
+  "status.ontime": "Tepat waktu", "status.late": "Lewat", "status.qadha": "Qada", "status.missed": "Tertinggal", "status.ontimeSub": "Ditunaikan dalam waktunya", "status.lateSub": "Masih dalam waktu, tetapi tertangguh", "status.qadhaSub": "Diganti selepas waktunya tamat", "reason.title": "Apa yang melambatkan? (pilihan)", "reason.kerja": "Kerja/Belajar", "reason.tidur": "Tertidur", "reason.lupa": "Terlupa", "reason.perjalanan": "Perjalanan", "reason.gawai": "Leka dengan telefon", "reason.lainnya": "Lain-lain", "checkin.title": "Catat solat {prayer}", "checkin.save": "Catat solat", "checkin.update": "Simpan perubahan", "checkin.undo": "Batalkan catatan", "checkin.upcoming": "Waktu {prayer} belum masuk ({time}). Catat selepas anda solat.", "checkin.note": "Semua status mengekalkan streak. Yang penting anda solat.", "checkin.status": "Status: {status}", "checkin.change": "Tukar status", "uzur.title": "Mod Uzur", "uzur.ask": "Berhalangan?", "uzur.intro": "Sedang berhalangan? Aktifkan Mod Uzur: penyekat dijeda dan streak anda kekal selamat, tanpa perlu berbohong kepada aplikasi.", "uzur.haid": "Haid", "uzur.haidSub": "Tidak wajib solat. Streak dibekukan.", "uzur.nifas": "Nifas", "uzur.nifasSub": "Tidak wajib solat. Streak dibekukan.", "uzur.safar": "Musafir", "uzur.safarSub": "Boleh jamak & qasar. Penyekat dijeda.", "uzur.sakit": "Sakit", "uzur.sakitSub": "Solat sekadar mampu. Penyekat dijeda.", "uzur.active": "Mod Uzur aktif · {mode}", "uzur.activeSub": "Sejak {date} · penyekat dijeda, streak selamat", "uzur.end": "Tamatkan Mod Uzur", "uzur.private": "Hanya anda yang tahu. Tidak dikongsi dengan sesiapa.", "uzur.day": "Hari uzur", "uzur.started": "Mod Uzur aktif. Semoga cepat kembali seperti biasa.", "uzur.ended": "Mod Uzur tamat. Selamat kembali!", "offset.title": "Pelarasan waktu solat", "offset.intro": "Samakan dengan jadual masjid berdekatan. Anjak setiap waktu sehingga ±30 minit. Penyekat, notifikasi dan widget turut menyesuaikan.", "offset.reset": "Set semula", "offset.row": "Pelarasan waktu solat", "offset.rowSub": "Padankan dengan masjid setempat", "offset.changed": "{n} waktu dilaraskan", "offset.saved": "Pelarasan waktu disimpan.", "insight.title": "Insight 30 hari", "insight.mix": "Kualiti solat", "insight.missedMost": "Paling kerap tertinggal", "insight.reasons": "Punca tertangguh", "insight.empty": "Catat solat beberapa hari untuk melihat corak anda.", "insight.allGood": "Tiada yang tertinggal. MasyaAllah!", "insight.ontimeRate": "{n}% tepat waktu", "insight.days": "{n} hari direkod", "insight.focus": "Fokus minggu ini: {prayer}",
   'common.settings': 'Tetapan', 'common.close': 'Tutup', 'common.save': 'Simpan', 'common.cancel': 'Batal', 'common.ok': 'Faham', 'common.days': 'hari', 'common.soon': 'Akan datang', 'common.active': 'Aktif', 'common.inactive': 'Tidak aktif', 'common.minutes': 'minit', 'common.tryAgain': 'Cuba lagi', 'common.retry': 'Jadual belum tersedia. Ketik untuk cuba lagi.',
   'prayer.Subuh': 'Subuh', 'prayer.Zuhur': 'Zohor', 'prayer.Asar': 'Asar', 'prayer.Magrib': 'Maghrib', 'prayer.Isya': 'Isyak',
   'home.morning': 'Selamat pagi', 'home.noon': 'Selamat tengah hari', 'home.afternoon': 'Selamat petang', 'home.night': 'Selamat malam', 'home.friend': 'Sahabat', 'home.brother': 'Akhi', 'home.sister': 'Ukhti',
@@ -135,7 +169,7 @@ const ms: Record<Keys, string> = {
   'pro.f.sound': 'Bunyi premium', 'pro.f.verse': 'Jeda dengan ayat', 'pro.f.verseText': 'Skrin jeda solat memaparkan ayat harian.', 'pro.f.demo': 'Demonstrasi',
   'pro.f.widget': 'Widget skrin kunci', 'pro.f.widgetText': 'Ayat harian & kiraan detik azan.', 'pro.f.widgetBadge': 'Lihat reka bentuk',
   'pro.f.hajj': 'Haji & Umrah', 'pro.f.hajjText': 'Panduan berperingkat: persiapan, umrah, haji, doa.', 'pro.f.hajjBadge': 'Buka panduan',
-  'pro.f.rakaat': 'Pengira rakaat', 'pro.f.rakaatText': 'Kajian sensor · belum tersedia.', 'pro.f.concept': 'Konsep',
+  'pro.f.rakaat': 'Pengira rakaat', 'pro.f.rakaatText': 'Sensor cahaya, tanpa kamera.', 'pro.f.concept': 'Konsep',
   'pro.c.basic': 'Waktu solat, Al-Qur’an, kiblat, streak', 'pro.c.ambient': 'Hujan & kucing (kelantangan)', 'pro.c.sunnah': 'Peringatan solat sunat + niat', 'pro.c.dark': 'Mod malam', 'pro.c.sound': 'Bunyi premium: guruh, ombak, api, burung', 'pro.c.verse': 'Jeda solat dengan ayat', 'pro.c.hajj': 'Panduan Haji & Umrah', 'pro.c.ads': 'Bebas iklan selamanya',
   'sunnah.title': 'Solat sunat', 'sunnah.subtitle': 'Peringatan lembut & niat yang sedia dibaca.', 'sunnah.proNote': 'Peringatan memerlukan Pro aktif. Lihat pakej dan kelayakan percubaan di Azam Pro.', 'sunnah.enablePro': 'Buka Azam Pro', 'sunnah.reminder': 'Peringatan', 'sunnah.niat': 'NIAT', 'sunnah.time': 'Anggaran waktu', 'sunnah.rakaat': 'rakaat', 'sunnah.on': 'Peringatan {name} aktif.', 'sunnah.off': 'Peringatan {name} dimatikan.', 'sunnah.notifHint': 'Peringatan dihantar melalui notifikasi telefon setelah Azam diberi kebenaran notifikasi.', 'sunnah.needNotif': 'Kebenaran notifikasi belum aktif · tetapkan di Tetapan → Notifikasi solat.', 'sunnah.footer': 'Waktu dikira daripada jadual solat lokasi anda. Ikuti guru setempat untuk hukum yang lebih terperinci.',
   'sunnah.tahajud': 'Tahajud', 'sunnah.tahajudDesc': 'Solat malam pada sepertiga malam terakhir selepas tidur. 2–12 rakaat, ditutup dengan witir.', 'sunnah.tahajudTime': 'Sepertiga malam terakhir',
@@ -149,8 +183,27 @@ const ms: Record<Keys, string> = {
 };
 
 const ar: Record<Keys, string> = {
-  ...en,
+  "auth.linkGoogleBody": "اربط حساب Google لحفظ اسمك وصورتك وتقدّمك ومنبّهاتك وإعداداتك في حساب يمكن استعادته.",
+  "auth.linkGoogleButton": "الربط مع Google",
+  "auth.linkGoogleTitle": "حفظ بيانات الضيف",
+  "common.pro": "PRO",
+  "pro.heroBadge": "AZAM PRO",
+  "pro.title": "Azam Pro",
+  "settings.adhanPause": "إيقاف الأذان مؤقتًا",
+  "settings.adhanResume": "استئناف الأذان",
+  "settings.adhanStop": "إيقاف الأذان",
+  "settings.adhanStopped": "تم إيقاف معاينة الأذان.",
+  "settings.adhanTest": "تجربة صوت الأذان",
+  "settings.adhanTestSubuh": "تجربة أذان الفجر",
+  "settings.adhanTestFallback": "تشغيل معاينة الأذان داخل التطبيق.",
+  "settings.adhanTestNative": "تشغيل معاينة الأذان من النظام.",
+  "settings.adhanTestOff": "فعّل صوت الأذان أولًا.",
+  "settings.adhanTestPlaying": "جارٍ تشغيل تجربة الأذان.",
+  "settings.linkGoogle": "احفظ حساب الضيف عبر Google",
+  "settings.linkGoogleSub": "حافظ على تقدّمك وإعداداتك",
+  "settings.version": "Azam – App Blocker",
   'tab.home': 'الرئيسية', 'tab.qibla': 'القبلة', 'tab.focus': 'الحاجب', 'tab.quran': 'القرآن', 'tab.progress': 'التقدّم',
+  "status.ontime": "في وقتها", "status.late": "متأخرة", "status.qadha": "قضاء", "status.missed": "فائتة", "status.ontimeSub": "أُدّيت في وقتها", "status.lateSub": "في الوقت لكن بعد تأخير", "status.qadhaSub": "قُضيت بعد خروج الوقت", "reason.title": "ما سبب التأخير؟ (اختياري)", "reason.kerja": "عمل/دراسة", "reason.tidur": "نوم", "reason.lupa": "نسيان", "reason.perjalanan": "سفر", "reason.gawai": "انشغال بالهاتف", "reason.lainnya": "أخرى", "checkin.title": "تسجيل صلاة {prayer}", "checkin.save": "سجّل الصلاة", "checkin.update": "حفظ التغييرات", "checkin.undo": "إلغاء التسجيل", "checkin.upcoming": "لم يدخل وقت {prayer} بعد ({time}). سجّلها بعد أن تصلي.", "checkin.note": "كل الحالات تحافظ على سلسلتك. المهم أنك صلّيت.", "checkin.status": "الحالة: {status}", "checkin.change": "تغيير الحالة", "uzur.title": "وضع العذر", "uzur.ask": "معذور؟", "uzur.intro": "هل لديك عذر؟ فعّل وضع العذر: يتوقف الحجب وتبقى سلسلتك آمنة، دون أن تكذب على التطبيق.", "uzur.haid": "حيض", "uzur.haidSub": "الصلاة غير واجبة. السلسلة مجمّدة.", "uzur.nifas": "نفاس", "uzur.nifasSub": "الصلاة غير واجبة. السلسلة مجمّدة.", "uzur.safar": "سفر", "uzur.safarSub": "يجوز الجمع والقصر. الحجب متوقف.", "uzur.sakit": "مرض", "uzur.sakitSub": "صلِّ حسب استطاعتك. الحجب متوقف.", "uzur.active": "وضع العذر مفعّل · {mode}", "uzur.activeSub": "منذ {date} · الحجب متوقف والسلسلة آمنة", "uzur.end": "إنهاء وضع العذر", "uzur.private": "لا يراه أحد غيرك ولا يُشارك.", "uzur.day": "يوم عذر", "uzur.started": "وضع العذر مفعّل. نسأل الله أن تعود الأمور قريبًا.", "uzur.ended": "انتهى وضع العذر. أهلًا بعودتك!", "offset.title": "تعديل أوقات الصلاة", "offset.intro": "طابق مسجدك القريب. عدّل كل صلاة حتى ±30 دقيقة. يتبعها الحجب والتنبيهات والأدوات.", "offset.reset": "إعادة ضبط", "offset.row": "تعديل أوقات الصلاة", "offset.rowSub": "طابق مسجدك المحلي", "offset.changed": "تم تعديل {n} صلوات", "offset.saved": "تم حفظ التعديل.", "insight.title": "ملخص 30 يومًا", "insight.mix": "جودة الصلاة", "insight.missedMost": "الأكثر فوتًا", "insight.reasons": "أسباب التأخير", "insight.empty": "سجّل صلواتك بضعة أيام لترى نمطك.", "insight.allGood": "لم يفتك شيء. ما شاء الله!", "insight.ontimeRate": "{n}% في وقتها", "insight.days": "{n} أيام مسجلة", "insight.focus": "تركيز هذا الأسبوع: {prayer}",
   'common.settings': 'الإعدادات', 'common.close': 'إغلاق', 'common.save': 'حفظ', 'common.cancel': 'إلغاء', 'common.ok': 'فهمت', 'common.days': 'يوم', 'common.soon': 'قريبًا', 'common.active': 'مفعّل', 'common.inactive': 'متوقف', 'common.minutes': 'دقيقة', 'common.tryAgain': 'أعد المحاولة', 'common.retry': 'الجدول غير متاح. اضغط لإعادة المحاولة.',
   'prayer.Subuh': 'الفجر', 'prayer.Zuhur': 'الظهر', 'prayer.Asar': 'العصر', 'prayer.Magrib': 'المغرب', 'prayer.Isya': 'العشاء',
   'home.morning': 'صباح الخير', 'home.noon': 'طاب يومك', 'home.afternoon': 'مساء الخير', 'home.night': 'مساء الخير', 'home.friend': 'صديقي', 'home.brother': 'أخي', 'home.sister': 'أختي',
@@ -178,7 +231,7 @@ const ar: Record<Keys, string> = {
   'pro.f.sound': 'أصوات مميّزة', 'pro.f.verse': 'وقفة مع آية', 'pro.f.verseText': 'تعرض شاشة الوقفة آية اليوم.', 'pro.f.demo': 'عرض توضيحي',
   'pro.f.widget': 'ودجة شاشة القفل', 'pro.f.widgetText': 'آية اليوم والعدّ التنازلي للأذان.', 'pro.f.widgetBadge': 'شاهد التصميم',
   'pro.f.hajj': 'الحج والعمرة', 'pro.f.hajjText': 'دليل خطوة بخطوة: التحضير، العمرة، الحج، الأدعية.', 'pro.f.hajjBadge': 'افتح الدليل',
-  'pro.f.rakaat': 'عدّاد الركعات', 'pro.f.rakaatText': 'بحث في المستشعرات · غير متاح بعد.', 'pro.f.concept': 'مفهوم',
+  'pro.f.rakaat': 'عدّاد الركعات', 'pro.f.rakaatText': 'مستشعر الضوء، بلا كاميرا.', 'pro.f.concept': 'مفهوم',
   'pro.c.basic': 'المواقيت، القرآن، القبلة، السلسلة', 'pro.c.ambient': 'المطر والقطة (الصوت)', 'pro.c.sunnah': 'تذكير السنن + النيّات', 'pro.c.dark': 'الوضع الليلي', 'pro.c.sound': 'أصوات مميّزة: رعد، أمواج، نار، طيور', 'pro.c.verse': 'وقفة الصلاة مع آية', 'pro.c.hajj': 'دليل الحج والعمرة', 'pro.c.ads': 'بدون إعلانات للأبد',
   'sunnah.title': 'صلوات السنّة', 'sunnah.subtitle': 'تذكير لطيف ونيّات جاهزة للقراءة.', 'sunnah.proNote': 'التذكيرات تتطلب Pro مفعّلًا. شاهد الخطط وأهلية التجربة في Azam Pro.', 'sunnah.enablePro': 'افتح Azam Pro', 'sunnah.reminder': 'تذكير', 'sunnah.niat': 'النيّة', 'sunnah.time': 'الوقت التقديري', 'sunnah.rakaat': 'ركعة', 'sunnah.on': 'تذكير {name} مفعّل.', 'sunnah.off': 'تذكير {name} متوقف.', 'sunnah.notifHint': 'يصل التذكير كإشعار على الهاتف بعد منح عزم إذن الإشعارات.', 'sunnah.needNotif': 'إذن الإشعارات غير مفعّل · اضبطه في الإعدادات → إشعارات الصلاة.', 'sunnah.footer': 'تُحسب الأوقات من جدول صلاة موقعك. اتبع معلّمك المحلي للأحكام التفصيلية.',
   'sunnah.tahajud': 'التهجّد', 'sunnah.tahajudDesc': 'صلاة الليل في الثلث الأخير بعد النوم. 2–12 ركعة، تُختم بالوتر.', 'sunnah.tahajudTime': 'الثلث الأخير من الليل',
@@ -191,7 +244,9 @@ const ar: Record<Keys, string> = {
   'modal.location': 'تحديد الموقع', 'modal.notifications': 'تذكير الصلاة', 'modal.alarm-form': 'منبّه جديد', 'modal.success': 'خطوة طيّبة', 'modal.share-verse': 'مشاركة الآية', 'modal.share-progress': 'مشاركة إلى Story', 'modal.share-badge': 'مشاركة الشارة', 'modal.day': 'سجل الصلاة', 'modal.ambient': 'جوّ هادئ', 'modal.adhan': 'وقت الصلاة', 'modal.add-app': 'إضافة تطبيق', 'modal.widget-preview': 'آية على شاشة القفل', 'modal.rakaat-preview': 'عدّاد الركعات', 'modal.logout': 'الخروج من عزم؟', 'modal.language': 'اللغة / Language', 'modal.profile': 'الملف الشخصي',
 };
 
-const STRINGS: Record<Lang, Record<Keys, string>> = { id, en, ms, ar };
+type AllKeys = Keys | MoreKeys | Ui1Keys | Ui2Keys | Ui3Keys | Ui4Keys | Ui5Keys | Ui6Keys | SedekahKeys;
+const merge = (lang: Lang, base: Record<Keys, string>) => ({ ...base, ...MORE[lang], ...UI1[lang], ...UI2[lang], ...UI3[lang], ...UI4[lang], ...UI5[lang], ...UI6[lang], ...SEDEKAH_TEXT[lang] });
+const STRINGS: Record<Lang, Record<AllKeys, string>> = { id: merge('id', id), en: merge('en', en), ms: merge('ms', ms), ar: merge('ar', ar) };
 
 /** Story captions: motivation + short ayat/hadith reminders. Per language so stories read naturally abroad. */
 export const CAPTIONS: Record<Lang, string[]> = {
@@ -201,21 +256,73 @@ export const CAPTIONS: Record<Lang, string[]> = {
   ar: ['لستُ كاملًا، لكنّي أحاول', 'وقفة قصيرة، وعودة أقرب', 'الحمد لله، يومٌ آخر', 'الانشغال مقبول، تأخير الصلاة لا', 'خمس أوقات، غاية واحدة', 'السكينة اختيار، والصلاة طريقها', 'اليوم غلبتُ الكسل', 'ببطء، لكن بلا توقف', 'الدنيا تنتظر، والله أولًا', 'سجدة واحدة خير من ألف تمرير', 'ثبات صغير، أثر كبير', 'بسم الله، وغدًا نواصل', 'احفظ الصلاة تحفظك', 'إِنَّ الصَّلَاةَ تَنْهَى عَنِ الْفَحْشَاءِ وَالْمُنْكَرِ (العنكبوت 45)', 'أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ (الرعد 28)', 'إِنَّ مَعَ الْعُسْرِ يُسْرًا (الشرح 6)', 'وَاسْتَعِينُوا بِالصَّبْرِ وَالصَّلَاةِ (البقرة 45)', 'فَاذْكُرُونِي أَذْكُرْكُمْ (البقرة 152)', 'أحبّ الأعمال إلى الله أدومها وإن قلّ (البخاري)', 'الصلاة نور (مسلم)', 'أفضل الأعمال الصلاة على وقتها (البخاري)', 'اللهم أعنّي على ذكرك', 'اليوم يكفي: سجود وشكر وصبر', 'الشاشة تنتظر، الأذان لا', 'الرزق يأتي، والصلاة تبقى', 'أقم الصلاة تُقم حياتك', 'لا أطلب السلسلة، بل رضاه', 'شكرًا لله أنه ما زال يدعوني'],
 };
 
-let active: Lang = 'id';
+/** Language of the phone: Indonesian, Malay and Arabic phones get their language, everyone else English. */
+export function deviceLanguage(): Lang {
+  let tags: string[] = [];
+  try {
+    const nav: any = typeof navigator !== 'undefined' ? navigator : null;
+    if (nav?.languages?.length) tags = [...nav.languages];
+    else if (nav?.language) tags = [nav.language];
+  } catch {}
+  try { tags.push(Intl.DateTimeFormat().resolvedOptions().locale); } catch {}
+  for (const tag of tags) {
+    const base = String(tag || '').toLowerCase().split(/[-_]/)[0];
+    if (base === 'id' || base === 'in') return 'id';
+    if (base === 'ms') return 'ms';
+    if (base === 'ar') return 'ar';
+    if (base === 'en') return 'en';
+  }
+  return 'en';
+}
+
+let active: Lang = deviceLanguage();
 const listeners = new Set<() => void>();
+export const RTL_LANGS: Lang[] = ['ar'];
+
+/** Right-to-left for Arabic. Web mirrors at once; native needs one restart (RN reads it at launch). */
+export function isRTL() {
+  return Platform.OS === 'web' ? RTL_LANGS.includes(active) : I18nManager.isRTL;
+}
+
+/** True when the native layout direction no longer matches the chosen language. */
+export function directionNeedsRestart() {
+  return Platform.OS !== 'web' && I18nManager.isRTL !== RTL_LANGS.includes(active);
+}
+
+function applyDirection(lang: Lang, allowReload = true) {
+  const rtl = RTL_LANGS.includes(lang);
+  if (Platform.OS === 'web') {
+    if (typeof document !== 'undefined') { document.documentElement.dir = rtl ? 'rtl' : 'ltr'; document.documentElement.lang = lang; }
+    return;
+  }
+  try {
+    I18nManager.allowRTL(rtl);
+    I18nManager.forceRTL(rtl);
+    // In development the bundle can reload itself; a store build applies it on next launch.
+    if (allowReload && __DEV__ && I18nManager.isRTL !== rtl) setTimeout(() => DevSettings.reload(), 300);
+  } catch { /* direction stays as is */ }
+}
+
+// The launch language (from the phone) sets the direction once, without reloading.
+applyDirection(active, false);
+
 export function setLanguage(lang: Lang | null | undefined) {
-  active = LANGUAGES.some(l => l.key === lang) ? (lang as Lang) : 'id';
+  const next = LANGUAGES.some(l => l.key === lang) ? (lang as Lang) : deviceLanguage();
+  if (next === active) return;
+  active = next;
+  applyDirection(next);
   listeners.forEach(fn => fn());
 }
 export function getLanguage() { return active; }
 function subscribe(fn: () => void) { listeners.add(fn); return () => { listeners.delete(fn); }; }
-export function translate(key: Keys, vars?: Record<string, string | number>, lang: Lang = active) {
+export function translate(key: AllKeys, vars?: Record<string, string | number>, lang: Lang = active) {
   let text = STRINGS[lang][key] ?? STRINGS.id[key] ?? key;
   if (vars) Object.entries(vars).forEach(([k, v]) => { text = text.replace(`{${k}}`, String(v)); });
   return text;
 }
 /** Reactive translation hook: `const { t, lang, locale } = useI18n()`. */
 export function useI18n() {
-  const lang = useSyncExternalStore(subscribe, () => active, () => 'id' as Lang);
-  return { lang, locale: LANGUAGES.find(l => l.key === lang)!.locale, t: (key: Keys, vars?: Record<string, string | number>) => translate(key, vars, lang), prayer: (name: string) => translate(`prayer.${name}` as Keys, undefined, lang) };
+  const lang = useSyncExternalStore(subscribe, () => active, () => active);
+  // Stable per language, so memoised children and effect deps do not churn on every render.
+  return useMemo(() => ({ lang, locale: LANGUAGES.find(l => l.key === lang)!.locale, t: (key: AllKeys, vars?: Record<string, string | number>) => translate(key, vars, lang), prayer: (name: string) => translate(`prayer.${name}` as Keys, undefined, lang) }), [lang]);
 }

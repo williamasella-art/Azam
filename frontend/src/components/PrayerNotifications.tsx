@@ -1,57 +1,136 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import { useApp } from '@/src/AppContext';
 import { storage } from '@/src/utils/storage';
-import { blocker, isNativeBlocker } from '@/src/blocker';
+import { checkinId, nativeAdhanPlays } from '@/src/blocker';
+import { getLanguage, translate } from '@/src/i18n';
+import { ayatFor, ayatRef, ayatText } from '@/src/ayat-cards';
+import { effectiveTone, NOTIF_TONES, type NotifSound } from '@/src/sfx';
+import { hasPro } from '@/src/pro';
+import { planPrayerReminders, type PlannedReminder } from '@/src/prayer-reminders';
 
 const IDS_KEY = 'prayer-notification-ids';
-/** Cancels only the prayer reminders, leaving user alarms scheduled. */
+const ADHAN_CATEGORY = 'prayer-adhan-v1';
+/** Pre-adhan reminder lead time when the user never picked one. */
+export const DEFAULT_BEFORE_MINUTES = 5;
+
+/**
+ * Cancels only the prayer reminders, leaving user alarms scheduled. Not only the ids stored by the last run: runs that
+ * overlapped used to overwrite each other's list and leave reminders behind, which then fired twice, or at the times
+ * of a city the user had left. Every scheduled reminder of type 'prayer' goes.
+ */
 export async function cancelPrayerNotifications() {
   if (Platform.OS === 'web') return;
   const n = await import('expo-notifications');
-  const ids = ((await storage.getItem<any>(IDS_KEY, null)) as string[] | null) || [];
+  const ids = new Set(((await storage.getItem<any>(IDS_KEY, null)) as string[] | null) || []);
+  const scheduled = await n.getAllScheduledNotificationsAsync().catch(() => []);
+  for (const item of scheduled) if ((item.content?.data as any)?.type === 'prayer') ids.add(item.identifier);
   for (const id of ids) await n.cancelScheduledNotificationAsync(id).catch(() => {});
   await storage.setItem(IDS_KEY, [] as any);
 }
+
+/** A logged prayer no longer needs its follow-up nudge. */
+export async function cancelPrayerFollowup(date: string, prayer: string) {
+  if (Platform.OS === 'web') return;
+  const n = await import('expo-notifications');
+  await n.cancelScheduledNotificationAsync(`prayer-followup:${date}:${prayer}`).catch(() => {});
+}
+
+const channelId = (sound: NotifSound, silent: boolean) => silent || sound === 'silent' ? 'prayers-silent' : `prayers-${sound}-v1`;
+
+async function ensureChannel(n: typeof import('expo-notifications'), sound: NotifSound, silent: boolean) {
+  if (Platform.OS !== 'android') return;
+  const id = channelId(sound, silent);
+  if (id === 'prayers-silent') {
+    await n.setNotificationChannelAsync(id, { name: translate('notif.channelSilent'), importance: n.AndroidImportance.DEFAULT, sound: null, vibrationPattern: [0] });
+    return;
+  }
+  await n.setNotificationChannelAsync(id, {
+    name: translate('notif.channel'),
+    importance: n.AndroidImportance.HIGH,
+    sound: sound === 'system' ? 'default' : NOTIF_TONES[sound as keyof typeof NOTIF_TONES].file,
+    vibrationPattern: [0, 180, 120, 180],
+  });
+}
+
+function content(item: PlannedReminder, sound: NotifSound, silent: boolean) {
+  const prayer = translate(`prayer.${item.prayer}` as any);
+  const title = item.kind === 'before' ? translate('ui4.notif.beforeTitle', { prayer, minutes: item.minutes })
+    : item.kind === 'followup' ? translate('notif.followTitle', { prayer })
+      : translate('notif.title', { prayer });
+  // The pre-adhan reminder carries a verse; the same one opens on the in-app reminder card.
+  const card = item.kind === 'before' ? ayatFor(checkinId(item.date, item.prayer)) : null;
+  const body = card ? `${ayatText(card, getLanguage())} (${ayatRef(card, getLanguage())})`
+    : item.kind === 'followup' ? translate('notif.followBody')
+      : translate('notif.body');
+  const iosSound = silent || sound === 'silent' ? false : sound === 'system' ? true : NOTIF_TONES[sound as keyof typeof NOTIF_TONES].file;
+  const query = `date=${item.date}&prayer=${encodeURIComponent(item.prayer)}`;
+  return {
+    title, body, sound: iosSound as any,
+    data: { type: 'prayer', prayer: item.prayer, date: item.date, kind: item.kind, deeplink: item.kind === 'followup' ? undefined : `reminder?${query}`, rakaat: `rakaat?${query}` },
+    ...(item.kind === 'adhan' ? { categoryIdentifier: ADHAN_CATEGORY } : {}),
+  };
+}
+
 export function PrayerNotifications() {
-  const { settings, prayers, day, notify, notificationPermission } = useApp();
-  const data = prayers.data;
+  const { settings, blockerSchedule, prayers, notify, notificationPermission, progress, day } = useApp();
+  const notifyRef = useRef(notify);
+  useEffect(() => { notifyRef.current = notify; });
+  const prefs = {
+    enabled: !!settings?.notifications,
+    prayers: Array.isArray(settings?.notif_prayers) ? settings.notif_prayers : ['Subuh', 'Zuhur', 'Asar', 'Magrib', 'Isya'],
+    before: Number(settings?.notif_before ?? DEFAULT_BEFORE_MINUTES),
+    followup: Number(settings?.notif_followup ?? 20),
+    // A lapsed Pro user (or an unknown value) falls back to the free tone.
+    sound: effectiveTone((settings?.notif_sound || 'soft') as NotifSound, hasPro(settings)),
+  };
+  const timezone = prayers.data?.timezone || settings?.timezone || 'Asia/Jakarta';
+  // Today's logged prayers: no follow-up for those.
+  const done: string[] = progress.data?.recent?.[day] || (progress.data?.date === day ? progress.data?.today : null) || [];
+  const signature = JSON.stringify([prefs, timezone, settings?.adhan_sound, settings?.blocker_enabled, notificationPermission,
+    (blockerSchedule || []).map((e: any) => `${e.date}${e.prayer}${e.time}`).join(','), done, settings?.language]);
   useEffect(() => {
-    if (Platform.OS === 'web' || !settings?.notifications || !data) return;
+    if (Platform.OS === 'web') return;
+    if (!prefs.enabled) { void cancelPrayerNotifications(); return; }
+    if (!blockerSchedule?.length) return;
     let cancelled = false;
     (async () => {
       const n = await import('expo-notifications');
       const permission = await n.getPermissionsAsync();
-      if (!permission.granted) {
-        await cancelPrayerNotifications();
-        return;
-      }
-      const nativeStatus = isNativeBlocker
-        ? await blocker.getStatus().catch(() => ({ supported: false, enabled: false, serviceEnabled: false }))
-        : { supported: false, enabled: false, serviceEnabled: false };
-      const nativeAdhan = isNativeBlocker && settings?.adhan_sound !== false && nativeStatus.enabled && nativeStatus.serviceEnabled;
-      if (nativeAdhan) {
-        await n.setNotificationChannelAsync('prayers-silent', {
-          name: 'Pengingat salat (tanpa suara)',
-          importance: n.AndroidImportance.DEFAULT,
-          sound: null,
-          vibrationPattern: [0],
-        });
-      }
+      if (!permission.granted) { await cancelPrayerNotifications(); return; }
+      const plan = planPrayerReminders(blockerSchedule, {
+        now: Date.now(), timezone, prayers: prefs.prayers, before: prefs.before, followup: prefs.followup,
+        completedToday: { date: day, prayers: done },
+      });
+      if (cancelled) return;
+      // "Count rakaat" button on the adhan alert (opens the app; the Pro gate lives there).
+      await n.setNotificationCategoryAsync(ADHAN_CATEGORY, [
+        { identifier: 'rakaat', buttonTitle: translate('ui4.notif.rakaatAction'), options: { opensAppToForeground: true } },
+      ]).catch(() => {});
       await cancelPrayerNotifications();
-      const now = new Date();
-      const local = new Intl.DateTimeFormat('en-GB', { timeZone: data.timezone, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(now);
-      const [h, m, sec] = local.split(':').map(Number);
       const ids: string[] = [];
-      for (const p of data.prayers) {
-        if (cancelled) return;
-        const [ph, pm] = p.time.split(':').map(Number);
-        const seconds = ph * 3600 + pm * 60 - (h * 3600 + m * 60 + sec);
-        if (seconds > 0) ids.push(await n.scheduleNotificationAsync({ content: { title: `Saatnya salat ${p.name}`, body: 'Jeda sejenak dari layar. Dekatkan hati bersama Azam.', sound: nativeAdhan ? false : true, data: { type: 'prayer' } }, trigger: { type: n.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds, repeats: false, channelId: nativeAdhan ? 'prayers-silent' : 'prayers' } }));
+      for (const item of plan) {
+        // Pre-alerts and follow-ups never use the adhan path, so only the on-time alert is silenced.
+        // When Android plays the full adhan itself, its on-time alert stays silent.
+        const silent = item.kind === 'adhan' && nativeAdhanPlays(settings, item.prayer);
+        await ensureChannel(n, prefs.sound, silent);
+        // A newer run replaces this one: stop, so its older times cannot overwrite the newer ones.
+        if (cancelled) break;
+        // Fixed ids, so one slot is never scheduled twice. The follow-up is cancelled after a check-in, and Android
+        // removes the pre-adhan one when it shows its card in the middle of the screen instead (PrayerPopups.kt).
+        const id = `prayer-${item.kind}:${item.date}:${item.prayer}`;
+        try {
+          ids.push(await n.scheduleNotificationAsync({
+            identifier: id,
+            content: content(item, prefs.sound, silent),
+            trigger: { type: n.SchedulableTriggerInputTypes.DATE, date: new Date(item.at), channelId: channelId(prefs.sound, silent) } as any,
+          }));
+        } catch { /* skip one bad slot, keep the rest */ }
       }
+      // Ids are stored even when this run was superseded, so the next run can cancel them.
       await storage.setItem(IDS_KEY, ids as any);
-    })().catch(() => notify('Pengingat perangkat belum dapat dijadwalkan. Jadwal salat tetap tersedia.'));
+    })().catch(() => notifyRef.current(translate('notif.failed')));
     return () => { cancelled = true; };
-  }, [settings?.notifications, settings?.blocker_enabled, settings?.adhan_sound, notificationPermission, data, day, notify]);
+  }, [signature]); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }

@@ -30,10 +30,10 @@ def test_entitlement_contract_defaults_do_not_grant_access():
     assert 'purchase_token' not in value.model_dump()
 
 
-def purchase(state='ACTIVE', plan='monthly', expiry=None, trial=False):
+def purchase(state='ACTIVE', plan='monthly', expiry=None, trial=False, account='alice'):
     return {'subscriptionState': f'SUBSCRIPTION_STATE_{state}',
             'acknowledgementState': 'ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED',
-            'externalAccountIdentifiers': {'obfuscatedExternalAccountId': billing.account_id('alice')},
+            'externalAccountIdentifiers': {'obfuscatedExternalAccountId': billing.account_id(account)},
             'lineItems': [{'productId': 'azam_pro', 'expiryTime': (expiry or NOW + timedelta(days=30)).isoformat(),
                            'autoRenewingPlan': {'autoRenewEnabled': state != 'CANCELED'},
                            'offerDetails': {'basePlanId': plan}, 'offerPhase': {'freeTrial' if trial else 'basePrice': {}}}]}
@@ -207,10 +207,43 @@ def test_missing_google_identity_does_not_grant(service):
     assert error.value.status_code == 403
 
 
-def test_guest_cannot_buy(service):
-    with pytest.raises(HTTPException) as error:
-        asyncio.run(service.prepare({'user_id': 'guest', 'guest': True}, 'monthly'))
-    assert error.value.status_code == 403
+def test_guest_can_subscribe_and_start_trial_without_sign_in(service):
+    guest = {'user_id': 'guest', 'guest': True}
+    service.db.users.rows.append(dict(guest))
+    prepared = asyncio.run(service.prepare(guest, 'monthly'))
+    assert prepared['trial_eligible'] is True and prepared['offer_id'] == 'trial-monthly-3d'
+    service.play.get.return_value = purchase(trial=True, account='guest')
+    result = asyncio.run(service.verify('guest-token', guest))
+    assert result['active'] and result['phase'] == 'trial'
+    assert service.db.play_subscriptions.rows[0]['user_id'] == 'guest'
+
+
+def test_guest_subscription_follows_play_account_to_new_install(service):
+    async def scenario():
+        old, new = {'user_id': 'guest-old', 'guest': True}, {'user_id': 'guest-new', 'guest': True}
+        service.db.users.rows.extend([dict(old), dict(new)])
+        await service.prepare(old, 'monthly')
+        service.play.get.return_value = purchase(account='guest-old')
+        await service.verify('play-token', old)
+        restored = await service.verify('play-token', new)
+        row = service.db.play_subscriptions.rows[0]
+        assert restored['active'] and row['user_id'] == 'guest-new' and row['moved_from'] == 'guest-old'
+        # Google's notifications later keep the new owner.
+        await service.verify('play-token')
+        assert service.db.play_subscriptions.rows[0]['user_id'] == 'guest-new'
+    asyncio.run(scenario())
+
+
+def test_signed_in_subscription_is_not_moved_to_a_guest(service):
+    async def scenario():
+        await service.verify('token', service.db.users.rows[0])
+        guest = {'user_id': 'guest', 'guest': True}
+        service.db.users.rows.append(dict(guest))
+        with pytest.raises(HTTPException) as error:
+            await service.verify('token', guest)
+        assert error.value.status_code == 403 and 'akun Google' in error.value.detail
+        assert service.db.play_subscriptions.rows[0]['user_id'] == 'alice'
+    asyncio.run(scenario())
 
 
 def test_previous_trial_hides_google_trial_offer(service):
@@ -333,7 +366,7 @@ def test_reconcile_removes_unavailable_expired_tokens_from_retry_batch(service):
     service.play.get.return_value['acknowledgementState'] = 'ACKNOWLEDGEMENT_STATE_PENDING'
     service.play.acknowledge.side_effect = HTTPException(503, 'temporary')
     asyncio.run(service.verify('old', service.db.users.rows[0]))
-    service.play.get.side_effect = HTTPException(422, 'no longer available')
+    service.play.get.side_effect = billing.PlayTokenGone()
     assert asyncio.run(service.reconcile()) == {'processed': 1, 'retry_pending': 0}
     assert asyncio.run(service.reconcile()) == {'processed': 0, 'retry_pending': 0}
     assert not asyncio.run(service.status(service.db.users.rows[0]))['active']
@@ -430,3 +463,46 @@ def test_google_job_checks_audience_and_accepts_valid_sender(monkeypatch):
         return {'email': 'push@example.com', 'email_verified': True, 'iss': 'https://accounts.google.com'}
     monkeypatch.setattr(billing.id_token, 'verify_oauth2_token', verify)
     asyncio.run(billing.authenticate_google_job('Bearer token', 'TEST_AUD', 'TEST_EMAIL'))
+
+
+def test_voided_subscription_rereads_google_state(service):
+    async def scenario():
+        await service.verify('refunded', service.db.users.rows[0])
+        assert (await service.status(service.db.users.rows[0]))['active']
+        service.play.get.return_value = purchase('EXPIRED', expiry=NOW - timedelta(seconds=1))
+        value = {'packageName': billing.PACKAGE, 'voidedPurchaseNotification': {'purchaseToken': 'refunded', 'productType': 1, 'refundType': 1}}
+        await service.rtdn({'message': {'messageId': 'void-1', 'data': base64.b64encode(json.dumps(value).encode()).decode()}})
+        assert not (await service.status(service.db.users.rows[0]))['active']
+    asyncio.run(scenario())
+
+
+def test_dev_pro_grant_is_ignored_unless_dev_tools_are_on(service, monkeypatch):
+    alice = service.db.users.rows[0]
+    settings = {'dev_pro_until': (NOW + timedelta(days=30)).isoformat()}
+    monkeypatch.delenv('AZAM_DEV_TOOLS', raising=False)
+    assert not asyncio.run(service.status(alice, settings))['active']
+    monkeypatch.setenv('AZAM_DEV_TOOLS', '1')
+    granted = asyncio.run(service.status(alice, settings))
+    assert granted['active'] and granted['state'] == 'DEV_TEST_GRANT'
+    expired = {'dev_pro_until': (NOW - timedelta(minutes=1)).isoformat()}
+    assert not asyncio.run(service.status(alice, expired))['active']
+
+
+def test_dev_pro_route_is_hidden_by_default(monkeypatch):
+    monkeypatch.delenv('AZAM_DEV_TOOLS', raising=False)
+    assert not billing.dev_tools_enabled()
+    monkeypatch.setenv('AZAM_DEV_TOOLS', 'true')
+    assert not billing.dev_tools_enabled()  # only the exact value '1' opens it
+
+
+@pytest.mark.parametrize('guest,slides', [(True, True), (False, False)])
+def test_guest_session_slides_while_the_app_is_used(service, monkeypatch, guest, slides):
+    """A guest has no way to sign back in, so a used guest session never runs out (Google sessions keep 7 days)."""
+    import server
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    service.db.users.rows.append({'user_id': 'device', 'guest': guest})
+    service.db.sessions = Collection([{'session_token': 'tok', 'user_id': 'device', 'expires_at': now + timedelta(days=5)}])
+    monkeypatch.setattr(server, 'db', service.db)
+    assert asyncio.run(server.current_user('Bearer tok'))['user_id'] == 'device'
+    assert (service.db.sessions.rows[0]['expires_at'] > now + timedelta(days=80)) is slides

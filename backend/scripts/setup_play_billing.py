@@ -242,6 +242,8 @@ def check_google(config):
             plans = {item['basePlanId']: item for item in product.get('basePlans', [])}
             states = {}
             for plan, offer in PLANS.items():
+                if plan == 'semiannual' and plan not in plans:
+                    continue  # Optional: the 6-month plan is checked only once it exists in Play Console.
                 item = plans.get(plan, {})
                 region = next((r for r in item.get('regionalConfigs', []) if r.get('regionCode') == 'ID'), {})
                 offer_response = session.get(f'{base}/basePlans/{plan}/offers/{offer}', timeout=20)
@@ -255,9 +257,11 @@ def check_google(config):
                                 'billing_period': item.get('autoRenewingBasePlanType', {}).get('billingPeriodDuration'),
                                 'indonesia_available': bool(region.get('newSubscriberAvailability')),
                                 'trial_offer_state': offer_info.get('state', 'missing'), 'trial_3_days': trial}
+            # Monthly and annual are required; the 6-month plan only once it exists (see the loop above).
+            periods = {'monthly': 'P1M', 'semiannual': 'P6M', 'annual': 'P1Y'}
             ready = all(item['base_plan_state'] == 'ACTIVE' and item['indonesia_available']
                         and item['trial_offer_state'] == 'ACTIVE' and item['trial_3_days']
-                        and item['billing_period'] == ('P1M' if plan == 'monthly' else 'P1Y')
+                        and item['billing_period'] == periods[plan]
                         for plan, item in states.items())
             return {'google_access_verified': True, 'products_ready': ready, 'plans': states,
                     'online_check': 'read_only_completed',

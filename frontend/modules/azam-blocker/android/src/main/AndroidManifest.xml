@@ -4,10 +4,20 @@
       <action android:name="android.intent.action.MAIN" />
       <category android:name="android.intent.category.LAUNCHER" />
     </intent>
+    <!-- Android 11+ hides speech services unless the app declares it uses one (alarm: say the dhikr). -->
+    <intent>
+      <action android:name="android.speech.RecognitionService" />
+    </intent>
   </queries>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <!-- "Ayat di layar kunci": Azam sets the lock-screen wallpaper only, when the user turns it on. -->
+  <uses-permission android:name="android.permission.SET_WALLPAPER" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+  <!-- A ringing dzikir alarm opens its screen over the lock screen and keeps the CPU awake while it plays. -->
+  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <application>
     <service
       android:name=".AzamAdhanPlaybackService"
@@ -28,6 +38,17 @@
     <receiver
       android:name=".AzamDzikirAlarmReceiver"
       android:exported="false" />
+    <receiver
+      android:name=".AzamLockVerseReceiver"
+      android:enabled="true"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+        <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+        <action android:name="android.intent.action.TIME_SET" />
+      </intent-filter>
+    </receiver>
     <receiver
       android:name=".AzamAdhanBootReceiver"
       android:enabled="true"

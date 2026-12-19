@@ -85,7 +85,7 @@ function componentHarness(width = 360, height = 640, lang = 'id') {
     'react-native-gesture-handler': { GestureHandlerRootView: 'GestureHandlerRootView' },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 24, bottom: 24 }) },
     '@/src/i18n': { useI18n: () => ({ lang, prayer: name => name }) },
-    '@/src/theme': { useTheme: () => ({ colors: {} }) },
+    '@/src/theme': { useTheme: () => ({ colors: {} }) }, '@/src/scroll': { QUIET_SCROLL: 1000 },
     '@/src/utils/storage': { storage: { setItem: async (...args) => { writes.push(args); return true; } } },
     '@/src/prayer-checkin-tutorial': tutorial,
     '@/src/prayerTutorialText': text,
@@ -192,7 +192,7 @@ function hookHarness({ seen = false, active = true, platform = 'web' } = {}) {
   const { usePrayerCheckinTutorial } = loadTs('src/usePrayerCheckinTutorial.ts', {
     react: React,
     'react-native': { Platform: { OS: platform }, AppState: appState },
-    './AppContext': { useApp: () => context },
+    './AppContext': { useApp: () => context, useModal: () => context.modal },
     './prayer-checkin-tutorial': tutorial,
     './utils/storage': { storage: { getItem: async () => seen } },
   }, { setTimeout: callback => { const id = ++timerId; timers.set(id, callback); return id; },

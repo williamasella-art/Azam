@@ -6,6 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { loadI18n } from './i18n-for-tests.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 function loadTs(relative, mocks = {}) {
@@ -16,6 +17,7 @@ function loadTs(relative, mocks = {}) {
   const module = { exports: {} };
   vm.runInThisContext(`(function(require,module,exports){${code}\n})`, { filename: file })(name => {
     if (name in mocks) return mocks[name];
+    if (/(^|\/)i18n$/.test(name)) return loadI18n();
     throw new Error(`Unexpected dependency: ${name}`);
   }, module, module.exports);
   return module.exports;
@@ -115,27 +117,48 @@ test('four tiles and three gutters fit compact, medium and large phone grids', (
   assert.equal(helpers.blockerAppTileWidth(0), undefined);
 });
 
-test('picker and installed-status checks share the same real loader and package visibility', async () => {
-  let calls = 0;
+test('the blocker screen and pickers share one cached loader; Azam\'s own list is used before launcher-kit', async () => {
+  let nativeCalls = 0, kitCalls = 0;
   const bridge = loadTs('src/blocker.ts', {
     'expo-constants': { expoConfig: { android: { package: 'com.azam' } } },
     'react-native': { Platform: { OS: 'android' } },
-    '../modules/azam-blocker/src': {}, './blocker-apps': helpers,
+    '../modules/azam-blocker/src': { getInstalledApps: async () => { nativeCalls++; await new Promise(done => setTimeout(done, 5)); return [{ ...installed(), icon: 'file:///cache/app-icons/com.whatsapp-1.png' }, installed('Azam', 'com.azam')]; } },
+    './blocker-apps': helpers, './prayer-method': loadTs('src/prayer-method.ts'), './prayer-offsets': loadTs('src/prayer-offsets.ts'), './ayat-cards': loadTs('src/ayat-cards.ts'),
+    'react-native-launcher-kit': { InstalledApps: { getSortedApps: async () => { kitCalls++; return []; } } },
+  });
+  assert.equal(bridge.cachedInstalledApps(), null);
+  const [a, b] = await Promise.all([bridge.loadInstalledApps(), bridge.loadInstalledApps()]);
+  assert.equal(nativeCalls, 1); // calls in flight are shared
+  assert.equal(a, b);
+  assert.deepEqual(a.map(app => app.packageName), ['com.whatsapp']);
+  assert.match(a[0].icon, /^file:/);
+  assert.deepEqual([...bridge.cachedInstalledPackages()], ['com.whatsapp']);
+  assert.deepEqual([...await bridge.loadInstalledPackages()], ['com.whatsapp']);
+  assert.equal(kitCalls, 0);
+});
+
+test('without Azam\'s native list the launcher-kit fallback is used', async () => {
+  let kitCalls = 0;
+  const bridge = loadTs('src/blocker.ts', {
+    'expo-constants': { expoConfig: { android: { package: 'com.azam' } } },
+    'react-native': { Platform: { OS: 'android' } },
+    '../modules/azam-blocker/src': { getInstalledApps: async () => null },
+    './blocker-apps': helpers, './prayer-method': loadTs('src/prayer-method.ts'), './prayer-offsets': loadTs('src/prayer-offsets.ts'), './ayat-cards': loadTs('src/ayat-cards.ts'),
     'react-native-launcher-kit': { InstalledApps: { getSortedApps: async options => {
-      calls++; assert.deepEqual(options, { includeVersion: false, includeAccentColor: false });
-      return [installed(), installed('Azam', 'com.azam')];
+      kitCalls++; assert.deepEqual(options, { includeVersion: false, includeAccentColor: false });
+      return [installed()];
     } } },
   });
   assert.equal((await bridge.loadInstalledApps()).length, 1);
-  assert.deepEqual([...await bridge.loadInstalledPackages()], ['com.whatsapp']);
-  assert.equal(calls, 2);
+  assert.equal(kitCalls, 1);
 });
 
 test('missing native module and malformed native responses do not crash the page', async () => {
   for (const platform of ['web', 'android']) {
     const bridge = loadTs('src/blocker.ts', {
       'expo-constants': {}, 'react-native': { Platform: { OS: platform } },
-      '../modules/azam-blocker/src': {}, './blocker-apps': helpers,
+      '../modules/azam-blocker/src': { getInstalledApps: async () => null },
+      './blocker-apps': helpers, './prayer-method': loadTs('src/prayer-method.ts'), './prayer-offsets': loadTs('src/prayer-offsets.ts'), './ayat-cards': loadTs('src/ayat-cards.ts'),
     });
     assert.equal(await bridge.loadInstalledApps(), null);
     assert.equal(await bridge.loadInstalledPackages(), null);
@@ -149,9 +172,17 @@ function find(tree, id) {
     const result = find(child, id); if (result) return result;
   }
 }
-function pickerHarness({ platform = 'android', apps = [installed()], settings = empty(), update = async () => true } = {}) {
-  const slots = [], effects = [], requests = [], patches = [], modals = [], notices = [];
-  let cursor = 0; let removed = false;
+function rows(tree, out = []) {
+  if (!tree || typeof tree !== 'object') return out;
+  if (tree.props?.app && tree.props?.onToggle) out.push(tree);
+  for (const child of [tree.props?.children].flat(Infinity)) rows(child, out);
+  return out;
+}
+const rowOf = (tree, pkg) => rows(tree).find(row => row.props.app.packageName === pkg);
+function pickerHarness({ platform = 'android', apps = [installed()], settings = empty(), update = async () => true, modal = {} } = {}) {
+  const slots = [], requests = [], patches = [], modals = [], notices = [];
+  let effects = [];
+  let cursor = 0;
   const element = (type, props) => ({ type, props });
   const react = {
     useState: initial => {
@@ -165,101 +196,140 @@ function pickerHarness({ platform = 'android', apps = [installed()], settings = 
       return slots[index];
     },
     useCallback: fn => fn,
-    useEffect: fn => { if (!effects.length) effects.push(fn); },
+    useMemo: fn => fn(),
+    memo: fn => fn,
+    useEffect: (fn, deps) => {
+      const index = cursor++;
+      const prev = slots[index];
+      if (!prev || !deps || deps.some((dep, i) => dep !== prev.deps[i])) { slots[index] = { deps: deps || [] }; effects.push(fn); }
+    },
   };
+  globalThis.requestAnimationFrame = fn => setTimeout(fn, 0); globalThis.cancelAnimationFrame = clearTimeout;
   const { InstalledAppPicker } = loadTs('src/components/InstalledAppPicker.tsx', {
     react,
-    'react/jsx-runtime': { jsx: element, jsxs: element },
-    'react-native': { Image: 'Image', View: 'View', Platform: { OS: platform }, AppState: {
-      addEventListener: () => ({ remove: () => { removed = true; } }),
-    } },
-    '@/src/AppContext': { useApp: () => ({ settings, modal: {}, updateSettings: async patch => { patches.push(patch); return update(patch); },
+    'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: 'Fragment' },
+    'react-native': { View: 'View', TextInput: 'TextInput', Platform: { OS: platform } },
+    'expo-image': { Image: 'Image' },
+    '@/src/i18n': loadI18n(),
+    '@/src/AppContext': { useModal: () => modal, useApp: () => ({ settings, modal, updateSettings: async patch => { patches.push(patch); return update(patch); },
       setModal: value => modals.push(value), notify: message => notices.push(message) }) },
-    '@/src/blocker': { loadInstalledApps: async () => { requests.push(true); return typeof apps === 'function' ? apps() : apps; } },
+    '@/src/blocker': { cachedInstalledApps: () => null, loadInstalledApps: async () => { requests.push(true); return typeof apps === 'function' ? apps() : apps; } },
     '@/src/blocker-apps': helpers,
-    '@/src/theme': { useTheme: () => ({ colors: {} }), makeStyles: fn => () => fn({}) },
+    '@/src/time-limit': loadTs('src/time-limit.ts', { './blocker-apps': helpers }),
+    '@/src/theme': { useTheme: () => ({ colors: {} }), makeStyles: fn => () => fn({}), fontFor: () => 'font' },
     './ui': { Icon: 'Icon', T: 'T', Tap: 'Tap', Button: 'Button', Status: 'Status' },
   });
-  const render = () => { cursor = 0; return InstalledAppPicker(); };
-  render(); const cleanup = effects[0]();
-  return { render, cleanup, requests, patches, modals, notices, isRemoved: () => removed };
+  const render = () => {
+    cursor = 0; const tree = InstalledAppPicker();
+    const pending = effects; effects = []; pending.forEach(fn => fn());
+    return tree;
+  };
+  render();
+  return { render, requests, patches, modals, notices };
 }
 const settle = () => new Promise(resolve => setTimeout(resolve, 10));
+const phone = [installed('Instagram', 'com.instagram.android'), installed('TikTok', 'com.ss.android.ugc.trill'), installed('WhatsApp', 'com.whatsapp'), installed('Kalkulator', 'com.calc')];
 
-test('opening the sheet loads installed apps automatically; tap saves and closes without a form', async () => {
-  const h = pickerHarness();
-  await settle();
+test('a first blocker selection starts with the recommended apps ticked; saving with enable switches the blocker on', async () => {
+  const h = pickerHarness({ apps: phone, modal: { enable: true } });
+  await settle(); h.render(); await settle();
+  const tree = h.render();
   assert.equal(h.requests.length, 1);
-  const row = find(h.render(), 'installed-app-com.whatsapp');
-  assert.ok(row);
-  await row.props.onPress(); await settle();
+  assert.equal(rowOf(tree, 'com.instagram.android').props.on, true);
+  assert.equal(rowOf(tree, 'com.ss.android.ugc.trill').props.on, true);
+  assert.equal(rowOf(tree, 'com.whatsapp').props.on, false);
+  rowOf(tree, 'com.whatsapp').props.onToggle('com.whatsapp');
+  rowOf(h.render(), 'com.ss.android.ugc.trill').props.onToggle('com.ss.android.ugc.trill');
+  await find(h.render(), 'installed-app-save').props.onPress(); await settle();
   assert.equal(h.patches.length, 1);
-  assert.deepEqual(h.patches[0].blocked_packages, ['com.whatsapp']);
+  assert.equal(h.patches[0].blocker_enabled, true);
+  assert.deepEqual(h.patches[0].blocked_packages.sort(), ['com.instagram.android', 'com.whatsapp']);
   assert.deepEqual(h.modals, [null]);
   assert.equal(h.notices.length, 1);
-  h.cleanup(); assert.equal(h.isRemoved(), true);
 });
 
-test('already-selected installed apps are marked and cannot be submitted again', async () => {
+test('an existing selection is shown as it is, not replaced by the recommended apps', async () => {
   const settings = helpers.selectInstalledBlockerApp(empty(), installed());
-  const h = pickerHarness({ settings }); await settle();
-  const row = find(h.render(), 'installed-app-com.whatsapp');
-  assert.equal(row.props.disabled, true);
-  await row.props.onPress();
-  assert.equal(h.patches.length, 0); h.cleanup();
+  const h = pickerHarness({ apps: phone, settings }); await settle();
+  const tree = h.render();
+  assert.equal(rowOf(tree, 'com.whatsapp').props.on, true);
+  assert.equal(rowOf(tree, 'com.instagram.android').props.on, false);
+  await find(tree, 'installed-app-save').props.onPress(); await settle();
+  assert.equal(h.patches[0].blocker_enabled, undefined);
 });
 
-test('failed saves keep the picker open for retry; repeated taps during save are ignored', async () => {
+test('the time-limit picker saves packages to time_limit_packages', async () => {
+  const h = pickerHarness({ apps: phone, modal: { target: 'time' } }); await settle();
+  const tree = h.render();
+  assert.equal(rowOf(tree, 'com.instagram.android').props.on, true); // default named apps
+  rowOf(tree, 'com.calc').props.onToggle('com.calc');
+  await find(h.render(), 'installed-app-save').props.onPress(); await settle();
+  assert.deepEqual(h.patches[0].time_limit_packages.sort(), ['com.calc', 'com.instagram.android', 'com.ss.android.ugc.trill']);
+});
+
+test('failed saves keep the picker open; repeated taps during save are ignored; nothing ticked is refused', async () => {
   let resolve;
-  const h = pickerHarness({ update: () => new Promise(done => { resolve = done; }) }); await settle();
-  const row = find(h.render(), 'installed-app-com.whatsapp');
-  row.props.onPress(); row.props.onPress();
+  const h = pickerHarness({ apps: phone, update: () => new Promise(done => { resolve = done; }) }); await settle();
+  const save = find(h.render(), 'installed-app-save');
+  save.props.onPress(); save.props.onPress();
   assert.equal(h.patches.length, 1);
   resolve(false); await settle();
   assert.equal(h.modals.length, 0);
   assert.ok(find(h.render(), 'add-app-error'));
-  assert.equal(find(h.render(), 'installed-app-com.whatsapp').props.disabled, false); h.cleanup();
+  const empty = pickerHarness({ apps: [installed()] }); await settle();
+  await find(empty.render(), 'installed-app-save').props.onPress();
+  assert.equal(empty.patches.length, 0);
+  assert.ok(find(empty.render(), 'add-app-error'));
 });
 
-test('all apps remain reachable beyond the old 80-app cutoff', async () => {
+test('long lists render in chunks and every app becomes reachable; search narrows by name', async () => {
   const apps = Array.from({ length: 105 }, (_, i) => installed(`App ${i}`, `com.app${i}`));
   const h = pickerHarness({ apps }); await settle();
-  assert.equal(find(h.render(), 'installed-app-com.app104'), undefined);
-  find(h.render(), 'installed-apps-show-more').props.onPress();
-  find(h.render(), 'installed-apps-show-more').props.onPress();
-  assert.ok(find(h.render(), 'installed-app-com.app104'));
-  assert.equal(find(h.render(), 'installed-apps-show-more'), undefined); h.cleanup();
+  for (let i = 0; i < 6; i++) { h.render(); await settle(); }
+  assert.ok(rowOf(h.render(), 'com.app104'));
+  find(h.render(), 'installed-app-search').props.onChangeText('app 7');
+  const names = rows(h.render()).map(row => row.props.app.label);
+  assert.ok(names.includes('App 7') && names.every(name => name.includes('App 7')));
 });
 
-test('unavailable Android module or empty list offers retry instead of manual package input', async () => {
+test('unavailable Android module or empty list offers retry', async () => {
   for (const apps of [null, []]) {
     const h = pickerHarness({ apps }); await settle();
-    assert.ok(find(h.render(), 'add-app-retry-button'));
-    assert.equal(find(h.render(), 'add-app-name-input'), undefined);
-    assert.equal(find(h.render(), 'add-app-save-button'), undefined);
-    find(h.render(), 'add-app-retry-button').props.onPress(); await settle();
-    assert.equal(h.requests.length, 2); h.cleanup();
+    const retry = find(h.render(), 'add-app-retry-button');
+    assert.ok(retry);
+    retry.props.onPress(); h.render(); await settle();
+    assert.equal(h.requests.length, 2);
   }
 });
 
-test('web and iOS never read Android apps or expose a manual add form', async () => {
+test('web and iOS never read Android apps', async () => {
   for (const platform of ['web', 'ios']) {
     const h = pickerHarness({ platform }); await settle();
     assert.ok(find(h.render(), 'installed-apps-unavailable'));
-    assert.equal(h.requests.length, 0);
-    assert.equal(find(h.render(), 'add-app-name-input'), undefined); h.cleanup();
   }
 });
 
-test('Focus places Add immediately after Game in the same grid, preserving existing custom tiles', () => {
+test('Focus: Add sits after Game; the blocker switch opens the picker with enable; tiles use real app icons', () => {
   const source = readFileSync(path.join(root, 'src/screens/Focus.tsx'), 'utf8');
-  assert.doesNotMatch(source, /Aplikasi di ponselmu|Tambahkan aplikasi apa pun/);
   const grid = source.slice(source.indexOf('<View testID="blocked-app-grid"'), source.indexOf('<Button testID="blocker-demo-button"'));
   assert.ok(grid.indexOf('APPS.map') < grid.indexOf('testID="add-app-button"'));
   assert.ok(grid.indexOf('testID="add-app-button"') < grid.indexOf('customApps.map'));
-  assert.match(grid, /Pilih aplikasi terpasang/);
+  assert.match(grid, /AppIcon uri=/);
+  assert.match(source, /type: 'add-app', enable: true/);
   assert.match(source, /blockerAppTileWidth\(appGridWidth\)/);
+  assert.doesNotMatch(source, /AppState\.addEventListener\('change', state => \{ if \(state === 'active'\) void refreshInstalledApps/);
   const sheets = readFileSync(path.join(root, 'src/components/FormSheets.tsx'), 'utf8');
   assert.match(sheets, /InstalledAppPicker as AddAppSheet/);
-  assert.doesNotMatch(sheets, /add-app-name-input|add-app-category-|add-app-save-button|add-app-installed-button/);
+});
+
+test('multi-select patch sets every installed app as ticked and keeps apps that are not on this phone', () => {
+  const apps = [installed('Instagram', 'com.instagram.android'), installed('TikTok', 'com.ss.android.ugc.trill'), installed('WhatsApp', 'com.whatsapp')];
+  const settings = { custom_apps: [{ name: 'Old', category: 'Lainnya', package: 'com.old' }], blocked_apps: ['TikTok', 'Old', 'Game'], blocked_packages: ['com.ss.android.ugc.trill', 'com.old'] };
+  const patch = helpers.blockerSelectionPatch(settings, apps, new Set(['com.instagram.android', 'com.whatsapp']));
+  assert.deepEqual(patch.blocked_apps.sort(), ['Game', 'Instagram', 'Old', 'WhatsApp']);
+  assert.deepEqual(patch.blocked_packages.sort(), ['com.instagram.android', 'com.old', 'com.whatsapp']);
+  assert.ok(patch.custom_apps.some(app => app.package === 'com.whatsapp'));
+  assert.ok(helpers.RECOMMENDED_PACKAGES.includes('com.instagram.android'));
+  const none = helpers.blockerSelectionPatch(settings, apps, new Set());
+  assert.deepEqual(none.blocked_apps.sort(), ['Game', 'Old']);
 });

@@ -37,7 +37,7 @@ class AzamScheduleWorker(context: Context, params: WorkerParameters) : Worker(co
     }
     val entries = mutableListOf<BlockerScheduleEntry>()
     for (date in dates) {
-      val response = fetch(base, latitude, longitude, date) ?: continue
+      val response = fetch(base, latitude, longitude, date, config.calcMethod, config.asrSchool) ?: continue
       val data = response.optJSONObject("data") ?: response
       val prayers = data.optJSONArray("prayers") ?: continue
       for (index in 0 until prayers.length()) {
@@ -45,7 +45,7 @@ class AzamScheduleWorker(context: Context, params: WorkerParameters) : Worker(co
         val name = prayer.optString("name").trim()
         val time = prayer.optString("time").trim().take(5)
         if (name.isNotEmpty() && time.matches(Regex("\\d{2}:\\d{2}"))) {
-          entries.add(BlockerScheduleEntry("$date:$name", date, name, time))
+          entries.add(BlockerScheduleEntry("$date:$name", date, name, shift(time, config.prayerOffsets[name] ?: 0)))
         }
       }
     }
@@ -69,12 +69,20 @@ class AzamScheduleWorker(context: Context, params: WorkerParameters) : Worker(co
     return if (zone in TimeZone.getAvailableIDs()) TimeZone.getTimeZone(zone) else TimeZone.getTimeZone("Asia/Jakarta")
   }
 
-  private fun fetch(base: String, latitude: Double, longitude: Double, date: String): JSONObject? {
-    val uri = Uri.parse("$base/api/prayers").buildUpon()
+  private fun shift(time: String, minutes: Int): String {
+    if (minutes == 0) return time
+    val parts = time.split(":")
+    val total = ((parts[0].toInt() * 60 + parts[1].toInt() + minutes) % 1440 + 1440) % 1440
+    return String.format(Locale.US, "%02d:%02d", total / 60, total % 60)
+  }
+
+  private fun fetch(base: String, latitude: Double, longitude: Double, date: String, method: Int?, school: Int): JSONObject? {
+    val builder = Uri.parse("$base/api/prayers").buildUpon()
       .appendQueryParameter("latitude", latitude.toString())
       .appendQueryParameter("longitude", longitude.toString())
       .appendQueryParameter("day", date)
-      .build()
+    if (method != null) builder.appendQueryParameter("method", method.toString()).appendQueryParameter("school", school.toString())
+    val uri = builder.build()
     return try {
       val connection = URL(uri.toString()).openConnection() as HttpURLConnection
       connection.connectTimeout = 10_000

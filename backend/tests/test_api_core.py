@@ -249,4 +249,4 @@ def test_mongodb_object_id_not_serialized_in_response(api_client: requests.Sessi
     api_client.headers.update({"Authorization": f"Bearer {token}"})
     response = api_client.get(f"{api_base_url}/api/settings")
     assert response.status_code == 200
-    assert "_id" not in response.text
+    assert '"_id"' not in response.text  # field names like quran_qari_id are fine

@@ -19,8 +19,16 @@ function firstValue(value: SearchValue): string {
 export default function BlockerRoute() {
   const router = useRouter();
   const params = useLocalSearchParams<{ date?: SearchValue; prayer?: SearchValue; token?: SearchValue }>();
-  const { user, settings, checkin } = useApp();
+  const { user, settings, checkin, loading } = useApp();
   const handled = useRef(false);
+
+  // Never leave the user on a bare spinner: signed out, or settings that never arrive, go home.
+  useEffect(() => {
+    if (handled.current) return;
+    if (!loading && !user) { handled.current = true; router.replace('/'); return; }
+    const timer = setTimeout(() => { if (!handled.current) { handled.current = true; router.replace('/'); } }, 8000);
+    return () => clearTimeout(timer);
+  }, [loading, user, router]);
 
   useEffect(() => {
     if (handled.current || !user || !settings) return;

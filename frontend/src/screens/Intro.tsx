@@ -1,100 +1,266 @@
-import React, { useEffect, useState } from 'react';
-import { Image, Platform, ScrollView, View, useWindowDimensions } from 'react-native';
-import * as Location from 'expo-location';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BackHandler, Image, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { FadeInRight, FadeOutLeft } from 'react-native-reanimated';
+import { StatusBar } from 'expo-status-bar';
+import { LinearGradient } from 'expo-linear-gradient';
+import * as Haptics from 'expo-haptics';
+import Animated, {
+  cancelAnimation, Easing, FadeIn, FadeInDown, FadeInRight, interpolate, useAnimatedStyle, useSharedValue, withRepeat, withTiming,
+} from 'react-native-reanimated';
 import { useApp } from '@/src/AppContext';
-import { api, dayInZone } from '@/src/api';
-import { makeStyles, useTheme } from '@/src/theme';
-import { IMG } from '@/src/assets';
-import { openSettings, requestLocation, requestNotifications } from '@/src/permissions';
-import { Badge, Bg, Button, Card, Icon, Logo, T, Tap } from '@/src/components/ui';
-import { PrayerLock, SocialFeedMock } from '@/src/components/SocialDemo';
-import { CITIES } from '@/src/components/FormSheets';
+import { useTheme } from '@/src/theme';
+import { Icon, Logo, T, Tap } from '@/src/components/ui';
+import { DECOR_LOOPS } from '@/src/lite';
+import { useI18n } from '@/src/i18n';
+import { PermissionChecklist, type LocationPrefs } from '@/src/components/intro/PermissionChecklist';
+import { Ambient, flameGeo, makeGeo, SceneArt } from '@/src/components/onboarding/SceneArt';
+import { storage } from '@/src/utils/storage';
+import { STORY_ART } from '@/src/assets';
+import { STORY, Typewriter } from '@/src/components/onboarding/Typewriter';
+import { QUIET_SCROLL } from '@/src/scroll';
+import { hasPro } from '@/src/pro';
+import { GUIDE_REASON, showProOffer } from '@/src/pro-offer';
 
-const STEPS = ['Halo', 'Notifikasi', 'Lokasi', 'Tentang kamu', 'Salam', 'Demo', 'Pengingat'];
+type Key = Parameters<ReturnType<typeof useI18n>['t']>[0];
+
+/** The story: a live demo, then illustrated scenes (two characters + 3D icons) that tell why, then permissions and Day 1. No survey. */
+const SCENES = ['cover', 'hello', 'help', 'usage', 'days', 'salat', 'adhan', 'late', 'alone', 'design', 'stop', 'mat', 'month', 'demo', 'day', 'perm', 'end'] as const;
+type Scene = typeof SCENES[number];
+const LINES: Partial<Record<Scene, Key>> = {
+  hello: 'ob.s.hello', help: 'ob.s.help', usage: 'ob.s.usage', days: 'ob.s.days', salat: 'ob.s.salat', adhan: 'ob.s.adhan',
+  late: 'ob.s.late', alone: 'ob.s.alone', design: 'ob.s.design', stop: 'ob.s.stop', mat: 'ob.s.mat', month: 'ob.s.month',
+  demo: 'ob.s.demo', day: 'ob.s.day',
+};
+const PERM = SCENES.indexOf('perm'); const LAST = SCENES.length - 1;
+/** Set once the story reaches the permissions: if Android kills Azam while the user is in Settings, it reopens there. */
+export const INTRO_AT_PERM_KEY = 'azam-intro-at-perm';
+const BG = ['#04101F', '#071B31', '#0A2A47'] as const;
+const DAY: [Key, Key][] = [['ob.d.1t', 'ob.d.1'], ['ob.d.2t', 'ob.d.2'], ['ob.d.3t', 'ob.d.3'], ['ob.d.4t', 'ob.d.4']];
+const APPS = ['logo-instagram', 'logo-tiktok', 'logo-youtube', 'logo-facebook'];
+const tick = () => { if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {}); };
+const plain = (text: string) => text.replace(/[*!]/g, '');
+
 export function Intro() {
-  const { finishIntro } = useApp(); const s = useStyles(); const { colors } = useTheme(); const insets = useSafeAreaInsets(); const { width, height } = useWindowDimensions();
-  const compact = height < 760; const titleSize = width < 380 ? (compact ? 24 : 26) : compact ? 26 : 30; const bodySize = width < 380 ? 13 : 14;
-  const heroHeight = Math.max(150, Math.min(Math.round(height * 0.34), 320));
-  const [step, setStep] = useState(0);
-  const [prefs, setPrefs] = useState<any>({ reminder_minutes: 10, gender: '' });
-  const [notifState, setNotifState] = useState<any>(null); const [locState, setLocState] = useState<any>(null); const [busy, setBusy] = useState(false);
-  const [demo, setDemo] = useState<'idle' | 'feed' | 'locked' | 'done'>('idle');
-  useEffect(() => { if (demo === 'feed') { const t = setTimeout(() => setDemo('locked'), 1800); return () => clearTimeout(t); } }, [demo]);
-  const next = () => setStep(v => Math.min(v + 1, STEPS.length - 1));
-  const notif = async () => {
-    setBusy(true);
-    try { const r: any = await requestNotifications(); setNotifState(r.unsupported ? { text: 'Notifikasi perangkat tersedia setelah aplikasi dipasang di ponsel. Di pratinjau web, langkah ini dilewati.', ok: false } : r.granted ? { text: 'Notifikasi aktif. Kamu akan diingatkan sebelum azan.', ok: true } : { text: 'Belum diizinkan. Kamu tetap bisa lanjut dan mengaturnya nanti.', ok: false, blocked: !r.canAskAgain }); }
-    catch { setNotifState({ text: 'Notifikasi belum tersedia di perangkat ini.', ok: false }); } finally { setBusy(false); }
-  };
-  const applyLocation = async (lat: number, lon: number, name: string) => {
-    try { const r = await api(`/prayers?latitude=${lat}&longitude=${lon}&day=${dayInZone()}`); setPrefs((p: any) => ({ ...p, city: name, latitude: lat, longitude: lon, timezone: r.data.timezone, location_set: true })); }
-    catch { setPrefs((p: any) => ({ ...p, city: name, latitude: lat, longitude: lon, location_set: true })); }
-    setLocState({ text: `Lokasi dipilih: ${name}`, ok: true });
-  };
-  const gps = async () => {
-    setBusy(true);
-    try {
-      const permission = await requestLocation();
-      if (!permission.granted) { setLocState({ text: 'Izin lokasi belum diberikan. Pilih kota di bawah, atau atur nanti.', ok: false, blocked: !permission.canAskAgain }); return; }
-      const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      let name = 'Lokasi saya';
-      if (Platform.OS !== 'web') { try { const places = await Location.reverseGeocodeAsync(position.coords); name = places[0]?.city || places[0]?.subregion || name; } catch { /* keep coordinates */ } }
-      await applyLocation(position.coords.latitude, position.coords.longitude, name);
-    } catch { setLocState({ text: 'Lokasi belum terbaca. Pilih kota secara manual.', ok: false }); } finally { setBusy(false); }
-  };
-  const hero = [IMG.welcome, IMG.notif, IMG.location, IMG.gender, IMG.creator, IMG.instagram, IMG.timer][step];
-  const feedback = (state: any, testID: string) => state && <View style={s.feedback}><Icon name={state.ok ? 'checkmark-circle' : 'information-circle-outline'} size={18} color={state.ok ? colors.success : colors.gold} /><T testID={testID} size={12} style={{ flex: 1 }}>{state.text}</T>{state.blocked && Platform.OS !== 'web' && <Button size="sm" variant="secondary" testID={`${testID}-settings`} title="Buka Pengaturan" onPress={openSettings} />}</View>;
-  if (demo === 'feed' || demo === 'locked') return <View style={{ flex: 1, backgroundColor: colors.paper }}>
-    <View style={{ flex: 1, paddingTop: insets.top }}><SocialFeedMock /></View>
-    {demo === 'locked' && <PrayerLock prayer="Magrib" minutes={prefs.reminder_minutes} onDone={() => setDemo('done')} onSnooze={() => setDemo('done')} holdLabel="Tahan 3 detik · Saya sudah salat Magrib" footer={<T size={10} color={colors.muted} style={s.center}>Begini tampilan Azam saat waktu salat tiba di aplikasi yang kamu pilih.</T>} />}
-    <View style={{ height: insets.bottom, backgroundColor: demo === 'locked' ? colors.pageTop : colors.paper }} />
-  </View>;
-  return <Bg>
-    <ScrollView contentContainerStyle={[s.page, { minHeight: height, paddingTop: insets.top + 14, paddingBottom: insets.bottom + 20 }]} showsVerticalScrollIndicator={false} bounces={false}>
-      <View style={s.topRow}><Logo size={34} wordmark /><Tap testID="intro-skip-button" onPress={() => finishIntro(prefs)} style={s.skip}><T size={12} weight="700" color={colors.onBrandSecondary}>Lewati</T></Tap></View>
-      <View style={s.dots}>{STEPS.map((_, i) => <View key={i} style={[s.dot, i === step && s.dotActive, i < step && s.dotDone]} />)}</View>
-      <Animated.View key={step} entering={FadeInRight.duration(380)} exiting={FadeOutLeft.duration(200)} style={s.body}>
-        <View style={[s.heroWrap, { minHeight: heroHeight }]}><Image source={hero} style={s.hero} testID={`intro-image-${step}`} /></View>
-        <Badge text={`${step + 1} / ${STEPS.length} · ${STEPS[step].toUpperCase()}`} />
-        {step === 0 && <><T testID="intro-title" size={titleSize} weight="800" style={s.title}>Assalamu’alaikum 👋</T><T muted size={bodySize} style={s.text}>Azam bantu kamu jeda dari layar saat azan, bangun dengan dzikir, dan menjaga streak salat. Yuk kenalan sebentar.</T>
-          <Button testID="intro-next-button" title="Mulai tur singkat" icon="arrow-forward" onPress={next} /></>}
-        {step === 1 && <><T testID="intro-title" size={titleSize} weight="800" style={s.title}>Aktifkan notifikasi</T><T muted size={bodySize} style={s.text}>Kami ingatkan beberapa menit sebelum azan, supaya kamu bisa bersiap tanpa terlambat.</T>
-          {feedback(notifState, 'intro-notif-status')}
-          <Button testID="intro-notif-button" title={notifState?.ok ? 'Notifikasi aktif ✓' : 'Aktifkan notifikasi'} icon="notifications-outline" loading={busy} onPress={notif} disabled={notifState?.ok} />
-          <Button testID="intro-next-button" title={notifState ? 'Lanjut' : 'Nanti saja'} variant="secondary" onPress={next} /></>}
-        {step === 2 && <><T testID="intro-title" size={titleSize} weight="800" style={s.title}>Aktifkan lokasi</T><T muted size={bodySize} style={s.text}>Lokasi dipakai untuk jadwal salat & arah kiblat. Tidak dilacak di latar belakang.</T>
-          {feedback(locState, 'intro-location-status')}
-          <Button testID="intro-location-button" title="Gunakan lokasi saya" icon="locate-outline" loading={busy} onPress={gps} />
-          <View style={s.chips}>{CITIES.map(c => <Tap key={c.name} testID={`intro-city-${c.name.toLowerCase().replaceAll(' ', '-')}`} onPress={() => applyLocation(c.lat, c.lon, c.name)} style={[s.chip, prefs.city === c.name && s.chipOn]}><T size={11} weight="600" color={prefs.city === c.name ? colors.onBrandPrimary : colors.onSurface}>{c.name}</T></Tap>)}</View>
-          <Button testID="intro-next-button" title={prefs.location_set ? 'Lanjut' : 'Pilih nanti'} variant="secondary" onPress={next} /></>}
-        {step === 3 && <><T testID="intro-title" size={titleSize} weight="800" style={s.title}>Tentang kamu</T><T muted size={bodySize} style={s.text}>Supaya sapaan & panduan ibadah terasa lebih personal.</T>
-          <View style={s.genderRow}>{[['pria', 'Laki-laki', 'man-outline'], ['wanita', 'Perempuan', 'woman-outline']].map(([key, label, icon]) => <Tap key={key} testID={`intro-gender-${key}`} onPress={() => setPrefs((p: any) => ({ ...p, gender: key }))} style={[s.genderCard, prefs.gender === key && s.genderOn]} accessibilityState={{ selected: prefs.gender === key }}><Icon name={icon} size={34} color={prefs.gender === key ? colors.onBrandPrimary : colors.onBrandSecondary} /><T weight="700" color={prefs.gender === key ? colors.onBrandPrimary : colors.onSurface}>{label}</T></Tap>)}</View>
-          <Button testID="intro-next-button" title={prefs.gender ? 'Lanjut' : 'Lewati dulu'} icon="arrow-forward" onPress={next} /></>}
-        {step === 4 && <><T testID="intro-title" size={titleSize} weight="800" style={s.title}>Salam hangat 💙</T>
-          <Card style={s.letter}><T paper size={14} style={{ lineHeight: 24 }}>“Halo, {prefs.gender === 'wanita' ? 'Ukhti' : prefs.gender === 'pria' ? 'Akhi' : 'Sahabat'}. Azam lahir dari pengalaman sederhana: notifikasi terus datang, sementara azan sering terlewat. Aplikasi ini bukan untuk menghakimi, tapi menemani. Satu jeda kecil setiap hari, insyaAllah jadi kebiasaan baik.”</T><View style={s.sign}><View style={s.avatar}><T weight="800" color={colors.onBrandPrimary}>A</T></View><View><T paper size={12} weight="700">Tim Azam</T><T paper size={10} muted>Dibuat dengan niat baik, untukmu.</T></View></View></Card>
-          <Button testID="intro-next-button" title="Lihat cara kerjanya" icon="play-outline" onPress={next} /></>}
-        {step === 5 && <><T testID="intro-title" size={titleSize} weight="800" style={s.title}>Begini cara Azam bekerja</T><T muted size={bodySize} style={s.text}>Buka aplikasi pilihanmu seperti biasa. Saat waktu salat mendekat, layar dijeda sampai kamu selesai salat.</T>
-          {demo === 'done' && <View style={s.feedback}><Icon name="checkmark-circle" size={18} color={colors.success} /><T testID="intro-demo-done" size={12} style={{ flex: 1 }}>Kamu sudah mencoba jeda salat. Di ponsel, ini yang akan muncul di atas aplikasi terpilih.</T></View>}
-          <Button testID="intro-demo-button" title={demo === 'done' ? 'Coba lagi' : 'Buka Instagram (demo)'} icon="logo-instagram" onPress={() => setDemo('feed')} variant={demo === 'done' ? 'secondary' : 'primary'} />
-          <Button testID="intro-next-button" title="Lanjut" variant={demo === 'done' ? 'primary' : 'secondary'} onPress={next} /></>}
-        {step === 6 && <><T testID="intro-title" size={titleSize} weight="800" style={s.title}>Diingatkan berapa menit sebelum azan?</T><T muted size={bodySize} style={s.text}>Aplikasi terpilih akan dijeda sejak waktu ini hingga kamu mencatat salat.</T>
-          <View style={s.chips}>{[5, 10, 15, 30].map(m => <Tap key={m} testID={`intro-reminder-${m}`} onPress={() => setPrefs((p: any) => ({ ...p, reminder_minutes: m }))} style={[s.minuteChip, prefs.reminder_minutes === m && s.chipOn]}><T size={22} weight="800" color={prefs.reminder_minutes === m ? colors.onBrandPrimary : colors.onSurface}>{m}</T><T size={10} color={prefs.reminder_minutes === m ? colors.onBrandPrimary : colors.muted}>menit</T></Tap>)}</View>
-          <Button testID="intro-finish-button" title="Selesai, masuk ke Azam" icon="checkmark" onPress={() => finishIntro(prefs)} /></>}
-        {step > 0 && <Tap testID="intro-back-button" onPress={() => setStep(v => v - 1)} style={s.back}><Icon name="arrow-back" size={16} color={colors.muted} /><T size={12} color={colors.muted}>Kembali</T></Tap>}
-      </Animated.View>
-    </ScrollView>
-  </Bg>;
+  // The app context re-renders every second; the memoized story only takes stable props from it.
+  const { finishIntro, setModal, settings, showIntro, setShowIntro, user } = useApp();
+  // "Watch the guide again" always plays from the start; only a first-run onboarding that Android
+  // killed while the user was in Settings resumes at the permissions.
+  const [start, setStart] = useState<number | null>(() => (showIntro ? 0 : null));
+  useEffect(() => {
+    let live = true;
+    if (showIntro) { void storage.removeItem(INTRO_AT_PERM_KEY).catch(() => {}); return; }
+    void storage.getItem<boolean>(INTRO_AT_PERM_KEY, false).then(v => v, () => false).then(v => { if (live) setStart(v ? PERM : 0); });
+    return () => { live = false; };
+    // Decided once when the story opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // "Lihat lagi cara penggunaan" watched to the end: a signed-in member without Pro gets the Pro offer next (plans,
+  // then the gift and the trial if they decline). Read from a ref so the memoized story keeps stable props.
+  const offerAfter = useRef(false);
+  useEffect(() => { offerAfter.current = showIntro && !!user && !hasPro(settings); });
+  const finish = useCallback((prefs: object) => {
+    void storage.removeItem(INTRO_AT_PERM_KEY).catch(() => {});
+    const offer = offerAfter.current;
+    finishIntro(prefs);
+    if (offer) showProOffer('plans', GUIDE_REASON);
+  }, [finishIntro]);
+  const close = useCallback(() => setShowIntro(false), [setShowIntro]);
+  if (start === null) return <LinearGradient colors={BG} style={StyleSheet.absoluteFill} />;
+  return <Story start={start} finish={finish} openSheet={setModal} locationSet={!!settings?.location_set} replay={showIntro} close={close} />;
 }
-const useStyles = makeStyles(c => ({
-  page: { flexGrow: 1, paddingHorizontal: 22, gap: 14 }, topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, skip: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
-  dots: { flexDirection: 'row', gap: 6 }, dot: { flex: 1, height: 5, borderRadius: 3, backgroundColor: c.glass }, dotActive: { backgroundColor: c.brandTertiary }, dotDone: { backgroundColor: c.brandSecondary },
-  body: { gap: 12, flex: 1, justifyContent: 'flex-end' }, heroWrap: { flex: 1, borderRadius: 26, overflow: 'hidden', backgroundColor: c.glass }, hero: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%', resizeMode: 'cover' }, title: { letterSpacing: -0.8 }, text: { lineHeight: 21 }, center: { textAlign: 'center' },
-  feedback: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 16, backgroundColor: c.glass, borderWidth: 1, borderColor: c.border },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 }, chip: { minHeight: 40, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 14, backgroundColor: c.glass, borderWidth: 1, borderColor: c.border }, chipOn: { backgroundColor: c.brandPrimary, borderColor: c.brandPrimary },
-  minuteChip: { flex: 1, minHeight: 74, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: c.glass, borderWidth: 1, borderColor: c.border },
-  genderRow: { flexDirection: 'row', gap: 12 }, genderCard: { flex: 1, minHeight: 110, borderRadius: 24, alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: c.glass, borderWidth: 1, borderColor: c.border }, genderOn: { backgroundColor: c.brandPrimary, borderColor: c.brandPrimary },
-  letter: { gap: 14, backgroundColor: c.paper, borderColor: c.paper }, sign: { flexDirection: 'row', alignItems: 'center', gap: 10 }, avatar: { width: 36, height: 36, borderRadius: 12, backgroundColor: c.brandDeep, alignItems: 'center', justifyContent: 'center' },
-  back: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'center', minHeight: 44 },
-}));
+
+const Story = memo(function Story({ start, finish, openSheet, locationSet, replay, close }: { start: number; finish: (prefs: object) => void; openSheet: (modal: any) => void; locationSet: boolean; replay: boolean; close: () => void }) {
+  const { t } = useI18n(); const { colors } = useTheme();
+  const insets = useSafeAreaInsets(); const { width: W, height: H } = useWindowDimensions();
+  const [index, setIndex] = useState(start); const [step, setStep] = useState(0);
+  const [typed, setTyped] = useState(false); const [full, setFull] = useState(false);
+  // The language follows the phone (see deviceLanguage); there is no picker here.
+  const [prefs, setPrefs] = useState<Record<string, unknown>>({});
+  const id = SCENES[index]; const lineKey = LINES[id]; const prevKey = index > 0 ? LINES[SCENES[index - 1]] : undefined;
+  const geo = useMemo(() => makeGeo(W, H, insets.top, insets.bottom), [W, H, insets.top, insets.bottom]);
+  const go = useCallback((next: number) => {
+    tick(); setIndex(Math.max(0, Math.min(LAST, next))); setStep(0); setTyped(false); setFull(false);
+  }, []);
+  const onLocation = useCallback((patch: LocationPrefs) => setPrefs(current => ({ ...current, ...patch })), []);
+
+  // Live demos: the cover loops feed → adhan lock; the later demo locks once.
+  useEffect(() => {
+    if ((id !== 'cover' && id !== 'demo') || (id === 'demo' && step === 1)) return;
+    const timer = setTimeout(() => setStep(v => (id === 'cover' ? 1 - v : 1)), id === 'demo' ? 3600 : step === 0 ? 5400 : 3200);
+    return () => clearTimeout(timer);
+  }, [id, step]);
+  // The hours count up by themselves once the line is typed.
+  useEffect(() => {
+    if (id !== 'usage' || !typed || step >= 3) return;
+    const timer = setTimeout(() => setStep(v => v + 1), 1250);
+    return () => clearTimeout(timer);
+  }, [id, typed, step]);
+  // Permissions send the user to Settings, where a weak phone may kill Azam: remember the spot.
+  useEffect(() => { if (index >= PERM && !replay) void storage.setItem(INTRO_AT_PERM_KEY, true).catch(() => {}); }, [index, replay]);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    // Back steps one scene back; on the first scene a replay closes, a first run leaves the app.
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (index > 0) { go(index - 1); return true; }
+      if (replay) { close(); return true; }
+      return false;
+    });
+    return () => sub.remove();
+  }, [index, go, replay, close]);
+
+  const ready = (!lineKey || typed) && !(id === 'usage' && step < 3);
+  const onStage = () => {
+    if (id === 'perm' || id === 'end') return;
+    if (id === 'cover') { go(1); return; }
+    if (lineKey && !typed) { setFull(true); return; }
+    if (id === 'usage' && step < 3) { setStep(3); return; }
+    go(index + 1);
+  };
+
+  const over = () => {
+    switch (id) {
+      case 'cover': {
+        const { py, ph } = geo.cover;
+        return <>
+          <View style={[styles.coverText, { top: py + ph + 24 }]} pointerEvents="none">
+            <T size={W < 380 ? 23 : 26} weight="800" color={STORY.ink} style={styles.center}>{t('ob.cover.title')}</T>
+            <View style={styles.apps}>{APPS.map(name => <View key={name} style={styles.appIcon}>
+              <Icon name={name} size={18} color={STORY.muted} />
+              <View style={styles.appLock}><Icon name="lock-closed" size={8} color={STORY.goldInk} /></View>
+            </View>)}</View>
+          </View>
+          <View style={[styles.bottom, { bottom: insets.bottom + 20 }]}><GoldButton testID="intro-start-button" label={t('ob.cover.start')} onPress={() => go(1)} /></View>
+        </>;
+      }
+      case 'day': return <>{geo.day.ys.map((y, k) => <Animated.View key={k} entering={FadeInRight.delay(500 + k * 450).duration(420)} style={[styles.dayItem, { top: y - 22, left: geo.day.x + 44 }]} pointerEvents="none">
+        <T size={12} weight="800" color={STORY.gold}>{t(DAY[k][0])}</T>
+        <T size={16} weight="800" color={STORY.ink}>{t(DAY[k][1])}</T>
+      </Animated.View>)}</>;
+      case 'perm': return <ScrollView scrollEventThrottle={QUIET_SCROLL} style={StyleSheet.absoluteFill} contentContainerStyle={[styles.perm, { paddingTop: insets.top + 64, paddingBottom: insets.bottom + 24 }]} showsVerticalScrollIndicator={false}>
+        <Animated.View entering={FadeInDown.duration(420)} style={{ gap: 8 }}>
+          <T testID="intro-title" size={24} weight="800" color={STORY.ink} style={styles.center}>{t('ui6.tour.perm.title')}</T>
+          <T size={14} color={STORY.muted} style={styles.center}>{t('ui6.tour.perm.text')}</T>
+        </Animated.View>
+        {/* Asked first, so the excused-days menu (haid/nifas) and the greeting fit from day one. */}
+        <Animated.View entering={FadeInDown.delay(80).duration(420)} style={styles.genderCard}>
+          <T size={15} weight="800" color={STORY.ink} style={styles.center}>{t('ui9.ob.gender')}</T>
+          <T size={12} color={STORY.muted} style={styles.center}>{t('ui9.ob.genderSub')}</T>
+          <View style={styles.genderRow}>{(['pria', 'wanita'] as const).map(value => {
+            const on = prefs.gender === value;
+            return <Tap key={value} testID={`intro-gender-${value}`} onPress={() => setPrefs(current => ({ ...current, gender: value }))} style={[styles.genderTile, on && styles.genderOn]}
+              accessibilityRole="radio" accessibilityState={{ selected: on }}>
+              <Image source={value === 'pria' ? STORY_ART.wave : STORY_ART.hwave} style={styles.genderArt} resizeMode="contain" accessibilityIgnoresInvertColors />
+              <T size={13} weight="800" color={on ? STORY.goldInk : STORY.ink}>{t(value === 'pria' ? 'settings.male' : 'settings.female')}</T>
+            </Tap>;
+          })}</View>
+        </Animated.View>
+        <Animated.View entering={FadeInDown.delay(150).duration(420)} style={[styles.permCard, { backgroundColor: colors.surface }]}>
+          <PermissionChecklist active locationSet={locationSet} onLocation={onLocation} openSheet={openSheet} />
+        </Animated.View>
+        <GoldButton testID="intro-perm-next" label={t('ob.perm.cta')} onPress={() => go(LAST)} />
+        <T size={11} color={STORY.muted} style={styles.center}>{t('ui6.tour.perm.note')}</T>
+      </ScrollView>;
+      case 'end': {
+        const { F, y0 } = flameGeo(geo);
+        return <>
+          <View style={[styles.endBlock, { top: y0 + F * 1.15 + 22 }]} pointerEvents="none">
+            <Animated.View entering={FadeInDown.delay(700).duration(450)}><T testID="intro-title" size={28} weight="800" color={STORY.ink} style={styles.center}>{t('ob.end.title')}</T></Animated.View>
+            <Animated.View entering={FadeInDown.delay(850).duration(450)}><T size={14} color={STORY.muted} style={styles.center}>{t('ob.end.text')}</T></Animated.View>
+            <Animated.View entering={FadeInDown.delay(1000).duration(450)} style={styles.week}>
+              {t('ob.week').split(',').map((d, k) => <View key={k} style={styles.weekItem}>
+                <View style={[styles.weekDot, k === 0 && styles.weekDotOn]}>{k === 0 && <Icon name="checkmark" size={15} color={STORY.goldInk} />}</View>
+                <T size={11} weight="700" color={k === 0 ? STORY.gold : STORY.muted}>{d}</T>
+              </View>)}
+            </Animated.View>
+          </View>
+          <View style={[styles.bottom, { bottom: insets.bottom + 20 }]}><GoldButton testID="intro-finish-button" label={t('ob.end.cta')} onPress={() => finish(prefs)} /></View>
+        </>;
+      }
+      default: return null;
+    }
+  };
+
+  return <Pressable testID="intro-stage" accessible={false} onPress={onStage} style={styles.root}>
+    <StatusBar style="light" />
+    <LinearGradient colors={BG} style={StyleSheet.absoluteFill} />
+    <Ambient W={W} H={H} />
+    <View key={`u${index}`} style={StyleSheet.absoluteFill} pointerEvents="none"><SceneArt id={id} step={step} geo={geo} /></View>
+    {lineKey && <View style={[styles.caption, { top: insets.top + 68 }]} pointerEvents="none">
+      {prevKey ? <Animated.View key={`p${index}`} entering={FadeIn.duration(300)}>
+        <T size={15} weight="700" color="rgba(214,231,247,0.34)" numberOfLines={1} style={styles.center}>{plain(t(prevKey))}</T>
+      </Animated.View> : null}
+      <Animated.View key={`c${index}`} entering={FadeInDown.duration(380)}>
+        <Typewriter key={index} text={t(lineKey)} full={full} onDone={() => setTyped(true)} testID="intro-title" />
+      </Animated.View>
+    </View>}
+    <View key={`o${index}`} style={StyleSheet.absoluteFill} pointerEvents="box-none">{over()}</View>
+    <View style={[styles.top, { paddingTop: insets.top + 10 }]} pointerEvents="box-none">
+      <Logo size={28} wordmark color={STORY.ink} />
+      {id !== 'cover' && index < PERM ? <Tap testID="intro-skip-button" onPress={() => go(PERM)} style={styles.chip}>
+        <T size={12} weight="700" color={STORY.muted}>{t('ob.skip')}</T>
+      </Tap> : <View />}
+    </View>
+    {ready && id !== 'cover' && id !== 'perm' && id !== 'end' && <Animated.View key={`h${index}`} entering={FadeIn.delay(450).duration(400)} style={[styles.hint, { bottom: insets.bottom + 22 }]} pointerEvents="none">
+      <TapHint label={t('ob.hint')} />
+    </Animated.View>}
+  </Pressable>;
+});
+
+function GoldButton({ label, onPress, testID }: { label: string; onPress: () => void; testID: string }) {
+  return <Tap testID={testID} onPress={onPress} style={styles.goldWrap}>
+    <LinearGradient colors={['#FFE3A3', '#F5C86A', '#E9A93A']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.gold}>
+      <T size={16} weight="800" color={STORY.goldInk}>{label}</T>
+    </LinearGradient>
+  </Tap>;
+}
+
+/** "Tap to continue" with a finger that taps and a ripple. */
+function TapHint({ label }: { label: string }) {
+  const v = useSharedValue(0);
+  useEffect(() => {
+    v.set(DECOR_LOOPS ? withRepeat(withTiming(1, { duration: 1300, easing: Easing.out(Easing.quad) }), -1) : 1);
+    return () => cancelAnimation(v);
+  }, [v]);
+  const finger = useAnimatedStyle(() => ({ transform: [{ translateY: interpolate(v.get(), [0, 0.2, 0.4, 1], [0, 4, 0, 0]) }] }));
+  const ripple = useAnimatedStyle(() => ({ opacity: interpolate(v.get(), [0.15, 0.3, 0.9], [0, 0.55, 0], 'clamp'), transform: [{ scale: interpolate(v.get(), [0.15, 0.9], [0.4, 1.7], 'clamp') }] }));
+  return <View style={styles.hintRow}>
+    <View style={styles.hintIcon}>
+      <Animated.View style={[styles.ripple, ripple]} />
+      <Animated.View style={finger}><Icon name="finger-print" size={16} color={STORY.muted} /></Animated.View>
+    </View>
+    <T size={12} weight="700" color={STORY.muted}>{label}</T>
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: '#04101F' },
+  center: { textAlign: 'center' },
+  row: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  caption: { position: 'absolute', left: 24, right: 24, gap: 6 },
+  top: { position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: 'rgba(255,255,255,0.08)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
+  hint: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  hintRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },
+  hintIcon: { width: 26, height: 26, alignItems: 'center', justifyContent: 'center' },
+  ripple: { position: 'absolute', width: 26, height: 26, borderRadius: 13, borderWidth: 1.5, borderColor: STORY.muted },
+  bottom: { position: 'absolute', left: 20, right: 20 },
+  goldWrap: { borderRadius: 28, shadowColor: '#F5C86A', shadowOpacity: 0.35, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 6 },
+  gold: { height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
+  coverText: { position: 'absolute', left: 24, right: 24, alignItems: 'center', gap: 14 },
+  apps: { flexDirection: 'row', gap: 12 },
+  appIcon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.07)' },
+  appLock: { position: 'absolute', right: -3, bottom: -3, width: 15, height: 15, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: STORY.gold },
+  dayItem: { position: 'absolute', right: 20, gap: 1 },
+  perm: { paddingHorizontal: 20, gap: 16 },
+  permCard: { borderRadius: 24, padding: 8 },
+  genderCard: { gap: 6, padding: 14, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.12)' },
+  genderRow: { flexDirection: 'row', gap: 10, marginTop: 6 },
+  genderTile: { flex: 1, alignItems: 'center', gap: 4, paddingVertical: 10, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1.5, borderColor: 'rgba(255,255,255,0.10)' },
+  genderOn: { backgroundColor: STORY.gold, borderColor: STORY.gold },
+  genderArt: { width: 78, height: 78 },
+  endBlock: { position: 'absolute', left: 24, right: 24, alignItems: 'center', gap: 10 },
+  week: { flexDirection: 'row', gap: 10, marginTop: 10 },
+  weekItem: { alignItems: 'center', gap: 6 },
+  weekDot: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: 'rgba(214,231,247,0.25)' },
+  weekDotOn: { backgroundColor: STORY.gold, borderColor: STORY.gold },
+});

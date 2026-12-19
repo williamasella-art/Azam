@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
+import { useDecorLoops } from '@/src/lite';
 import { View } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { useTheme } from '@/src/theme';
 import { Icon } from './ui';
 import { BadgeArt } from './BadgeArt';
@@ -13,12 +14,13 @@ export function LevelBadge({ name, size = 96, locked = false, style, animate = t
   const { colors } = useTheme();
   const warm = tone === 'warm';
   const t = useSharedValue(0); const spin = useSharedValue(0);
+  const loops = useDecorLoops();
   useEffect(() => {
-    if (!animate || locked) return;
+    if (!loops || !animate || locked) { cancelAnimation(t); cancelAnimation(spin); t.value = 0; spin.value = 0; return; }
     const period = name === 'Awan' ? 3600 : name === 'Bintang' ? 1400 : name === 'Purnama' ? 3000 : 2400;
     t.value = withRepeat(withSequence(withTiming(1, { duration: period, easing: Easing.inOut(Easing.sin) }), withTiming(0, { duration: period, easing: Easing.inOut(Easing.sin) })), -1, false);
     if (name === 'Syams') spin.value = withRepeat(withTiming(360, { duration: 26000, easing: Easing.linear }), -1, false);
-  }, [animate, locked, name, t, spin]);
+  }, [animate, locked, name, t, spin, loops]);
   const imageStyle = useAnimatedStyle(() => {
     if (!animate || locked) return {};
     if (name === 'Awan') return { transform: [{ translateY: (t.value - 0.5) * size * 0.08 }, { translateX: (t.value - 0.5) * size * 0.04 }, { rotate: `${(t.value - 0.5) * 3}deg` }] };

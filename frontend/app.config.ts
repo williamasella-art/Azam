@@ -20,11 +20,13 @@ export default {
     // Native home/lock-screen widgets (only in development/store builds, not Expo Go).
     ['react-native-android-widget', { fonts: ['./assets/fonts/PlusJakartaSans-Bold.ttf', './assets/fonts/PlusJakartaSans-ExtraBold.ttf', './assets/fonts/PlusJakartaSans-Medium.ttf', './assets/fonts/Amiri.ttf'], widgets: [
       { name: 'AzamAzan', label: 'Azam · Hitung mundur azan', description: 'Salat berikutnya dan sisa waktunya.', minWidth: '250dp', minHeight: '110dp', targetCellWidth: 4, targetCellHeight: 2, resizeMode: 'horizontal|vertical', updatePeriodMillis: 1800000 },
+      { name: 'AzamAzanMini', label: 'Azam · Salat berikutnya (2×2)', description: 'Salat berikutnya dan sisa menitnya, ukuran kecil.', minWidth: '110dp', minHeight: '110dp', targetCellWidth: 2, targetCellHeight: 2, resizeMode: 'horizontal|vertical', updatePeriodMillis: 1800000 },
+      { name: 'AzamCheckin', label: 'Azam · Check-in cepat', description: 'Catat salat langsung dari layar utama.', minWidth: '250dp', minHeight: '110dp', targetCellWidth: 4, targetCellHeight: 2, resizeMode: 'horizontal|vertical', updatePeriodMillis: 1800000 },
       { name: 'AzamAyat', label: 'Azam · Seayat hari ini', description: 'Ayat harian dengan terjemahan Indonesia.', minWidth: '250dp', minHeight: '140dp', targetCellWidth: 4, targetCellHeight: 2, resizeMode: 'horizontal|vertical', updatePeriodMillis: 3600000 },
     ] }],
     ['expo-image-picker', { photosPermission: 'Pilih foto untuk kartu story salatmu', cameraPermission: 'Ambil selfie untuk kartu story salatmu' }],
     // Alarm & prayer reminders: exact, custom dhikr sound + vibration.
-    ['expo-notifications', { color: '#0B7FC4', defaultChannel: 'alarms-dhikr-v2', sounds: ['./assets/audio/dzikir_alarm.mp3'], enableBackgroundRemoteNotifications: false }],
+    ['expo-notifications', { icon: './assets/images/notification-icon.png', color: '#0B7FC4', defaultChannel: 'alarms-dhikr-v2', sounds: ['./assets/audio/dzikir_alarm.mp3', './assets/audio/azam_soft.wav', './assets/audio/azam_chime.wav', './assets/audio/azam_dawn.wav', './assets/audio/azam_embun.wav', './assets/audio/azam_senandung.wav', './assets/audio/azam_teduh.wav'], enableBackgroundRemoteNotifications: false }],
     '@bacons/apple-targets'],
   extra: {
     backendUrl: process.env.EXPO_PUBLIC_BACKEND_URL,

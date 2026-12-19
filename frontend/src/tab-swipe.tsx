@@ -32,13 +32,14 @@ export function TabSwipeProvider({ value, children }: React.PropsWithChildren<{ 
 /** Keeps horizontal controls interactive while allowing the parent to handle swipes elsewhere. */
 export function TabSwipeNativeControl({ children }: { children: React.ReactElement }) {
   const context = useContext(TabSwipeContext);
-  const gesture = useMemo(() => {
-    if (!context?.enabled) return null;
-    return Gesture.Native()
-      .simultaneousWithExternalGesture(context.parentGesture)
-      .runOnJS(true)
-      .onBegin(context.markNestedGesture);
-  }, [context]);
+  // Switched off (a sheet open, a screen pushed on top) by `enabled`, never by dropping the wrapper: returning the bare
+  // child changed the element at that spot, so React threw away the whole list and built it again on every sheet open
+  // and close (Progres' badge carousel and Al-Qur'an's chips: 167 native views, a 41 ms frame as the sheet started up).
+  const gesture = useMemo(() => context && Gesture.Native()
+    .enabled(context.enabled)
+    .simultaneousWithExternalGesture(context.parentGesture)
+    .runOnJS(true)
+    .onBegin(context.markNestedGesture), [context]);
 
   return gesture ? <GestureDetector gesture={gesture}>{children}</GestureDetector> : children;
 }

@@ -110,9 +110,12 @@ def test_sunnah_nudge_check_survives_placeholder_push_key(guest_client: requests
 
 
 # Module: register-push graceful failure with placeholder key
-def test_register_push_graceful_failure(api_base_url: str):
+def test_register_push_requires_auth_and_fails_gracefully(api_base_url: str):
     body = {"user_id": "test_user_123", "platform": "web", "device_token": "dummy-token-abc"}
-    r = requests.post(f"{api_base_url}/api/register-push", json=body)
+    # Without a session nobody may register a device for any user id.
+    assert requests.post(f"{api_base_url}/api/register-push", json=body).status_code == 401
+    token = requests.post(f"{api_base_url}/api/auth/guest").json()["session_token"]
+    r = requests.post(f"{api_base_url}/api/register-push", json=body, headers={"Authorization": f"Bearer {token}"})
     # Endpoint MUST exist and MUST NOT crash the server (i.e., 500 with meaningful detail, or 502, is acceptable).
     assert r.status_code in (201, 500, 502), r.text
     if r.status_code == 500:

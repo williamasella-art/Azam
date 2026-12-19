@@ -16,7 +16,7 @@ function loadTs(relative, mocks = {}) {
   const module = { exports: {} };
   const requireMock = name => {
     if (name in mocks) return mocks[name];
-    if (name.endsWith('.png')) {
+    if (name.endsWith('.png') || name.endsWith('.webp')) {
       const file = path.resolve(path.dirname(path.join(root, relative)), name);
       readFileSync(file); // Fail if an asset is missing; never fall back to an online host.
       return file;
@@ -131,7 +131,11 @@ test('an image failure retains textual guidance and does not break other steps',
 test('navigation respects RTL and touch targets remain at least 44 dp high', () => {
   const tree = harness('ar', true)();
   const previous = find(tree, 'accessibility-guide-previous');
-  assert.equal(previous.props.children[0].props.name, 'chevron-forward');
+  // The guide passes the logical direction; the shared Icon swaps chevrons/arrows when the app is RTL.
+  assert.equal(previous.props.children[0].props.name, 'chevron-back');
+  const ui = readFileSync(path.join(root, 'src/components/ui.tsx'), 'utf8');
+  assert.match(ui, /isRTL\(\) && MIRRORED\[name\]/);
+  assert.match(ui, /'chevron-back': 'chevron-forward'/);
   for (const id of ['accessibility-guide-previous', 'accessibility-guide-next', 'accessibility-guide-step-1']) {
     assert.ok(find(tree, id).props.style[0].minHeight >= 44);
   }

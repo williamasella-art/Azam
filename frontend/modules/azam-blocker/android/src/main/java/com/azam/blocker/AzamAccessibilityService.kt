@@ -30,6 +30,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
 import java.util.Locale
@@ -38,6 +39,9 @@ import kotlin.math.min
 
 class AzamAccessibilityService : AccessibilityService() {
   private var overlay: FrameLayout? = null
+  private var reels: ReelsWatcher? = null
+  /** Pre-adhan and adhan cards in the middle of the screen (with or without the blocker). */
+  private var popups: PrayerPopups? = null
   private var overlayStatusText: TextView? = null
   private var overlayEntryId: String? = null
   private var previousPackage: String? = null
@@ -51,23 +55,71 @@ class AzamAccessibilityService : AccessibilityService() {
     AzamBlockerScheduler.reconcile(this)
     onBlockerConfigChanged()
   }
+  /** "Notifikasi ayat hari ini": posted again once the lock screen is up, so it is shown there (see [LockVerseRules]). */
+  private var screenOffAt = 0L
+  private var lastVerseRepostAt = 0L
+  private var verseRepostWakes = 0
+  private var verseRepostPausedUntil = 0L
+  /** Waits for the lock screen (a few polls after the screen goes off), then posts the verse once. */
+  private val verseRepost = object : Runnable {
+    override fun run() {
+      val now = SystemClock.elapsedRealtime()
+      if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true) {
+        if (LockVerseRules.keepWaitingForLock(now, screenOffAt)) mainHandler.postDelayed(this, LockVerseRules.REPOST_POLL_MS)
+        return
+      }
+      lastVerseRepostAt = now
+      val app = applicationContext
+      Thread { runCatching { AzamLockVerse.repostForLock(app) } }.start()
+    }
+  }
   private val screenReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-      if (intent?.action == Intent.ACTION_SCREEN_OFF) clearOverlay()
-      else onBlockerConfigChanged()
+      if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+        clearOverlay(); reels?.hideBadge(); reels?.trackTime(null)
+        screenOffAt = SystemClock.elapsedRealtime()
+        mainHandler.removeCallbacks(verseRepost)
+        if (LockVerseRules.mayRepost(screenOffAt, verseRepostPausedUntil)) mainHandler.post(verseRepost)
+      }
+      else {
+        if (intent?.action == Intent.ACTION_USER_PRESENT) mainHandler.removeCallbacks(verseRepost)
+        // A phone that lights up for new notifications would turn each lock into a wake: stop reposting for a while.
+        if (intent?.action == Intent.ACTION_SCREEN_ON) {
+          val now = SystemClock.elapsedRealtime()
+          verseRepostWakes = LockVerseRules.nextWakeCount(LockVerseRules.wokeByRepost(now, lastVerseRepostAt), verseRepostWakes)
+          if (LockVerseRules.shouldPause(verseRepostWakes)) { verseRepostPausedUntil = now + LockVerseRules.WAKE_PAUSE_MS; verseRepostWakes = 0 }
+        }
+        onBlockerConfigChanged()
+        if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked != true) reels?.onScreenOn()
+      }
     }
   }
   private val finishHandoff = Runnable {
     openingAzamUntil = 0L
     onBlockerConfigChanged()
   }
+  /** "Ready, remind me at adhan": the pre-adhan card stays away until the adhan itself. */
+  private var reminderDismissedId: String? = null
+  private var reminderDismissedUntil = 0L
+  /** Rebuilds the overlay when the pre-adhan card must turn into the adhan screen. */
+  private val phaseSwitch = Runnable {
+    clearOverlay()
+    lastForegroundPackage?.let { reconcileForeground(it) }
+  }
 
   override fun onServiceConnected() {
     instance = this
+    reels = ReelsWatcher(this)
+    popups = PrayerPopups(this)
     serviceInfo = serviceInfo.apply {
-      eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+      // Scrolls feed the reels counter (short-video apps only; everything else is ignored at once).
+      eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_VIEW_SCROLLED
       feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
-      notificationTimeout = 100
+      // 0: every event arrives. With a delay Android keeps only the last scroll event per window of time, and YouTube
+      // sends three at once with the Shorts list first, so the reels counter would miss the feed's own events.
+      notificationTimeout = 0
+      // View ids let the reels counter recognise Instagram's story viewer (stories advance by taps, not scrolls).
+      flags = flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
     }
     val filter = IntentFilter().apply {
       addAction(Intent.ACTION_SCREEN_ON)
@@ -94,6 +146,7 @@ class AzamAccessibilityService : AccessibilityService() {
     }
     mainHandler.removeCallbacks(reminderTick)
     val config = BlockerStore.parse(this)
+    popups?.onConfigChanged(config)
     val now = System.currentTimeMillis()
     BlockerScheduleResolver.nextBoundaryMillis(config, now)?.let { boundary ->
       // No polling loop: one main-thread callback at the next prayer boundary
@@ -109,13 +162,20 @@ class AzamAccessibilityService : AccessibilityService() {
   }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+    if (event?.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) { reels?.onScrolled(event); return }
     // Window-list changes include our own add/removeView operations, not app navigation.
     if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
     val foregroundPackage = event?.packageName?.toString() ?: return
     // A View in the overlay also reports Azam's package. Only an actual Azam
     // Activity is a navigation event; never dismiss the overlay for its own UI.
     if (foregroundPackage == packageName() && !isAzamActivity(event.className?.toString())) return
+    // Keyboards, notification shade, volume panel and dialogs also fire window-state events.
+    // They are not app navigation: the app underneath is still the foreground app.
+    if (foregroundPackage != packageName() && !isActivityWindow(foregroundPackage, event.className?.toString())) return
+    // A reels app locked until tomorrow (Pro) goes straight back home.
+    if (reels?.onForeground(foregroundPackage) == true) return
     lastForegroundPackage = foregroundPackage
+    popups?.refresh()
     if (foregroundPackage == packageName()) {
       openingAzamUntil = 0L
       mainHandler.removeCallbacks(finishHandoff)
@@ -145,12 +205,58 @@ class AzamAccessibilityService : AccessibilityService() {
       clearOverlay()
       return
     }
+    // A phone or video call (WhatsApp, Meet, Zoom...) is never cut off: a quiet reminder instead, and another look soon.
+    if (CallState.inCall(this)) {
+      clearOverlay()
+      remindDuringCall(entry)
+      mainHandler.removeCallbacks(skipEnded)
+      mainHandler.postDelayed(skipEnded, 30_000L)
+      return
+    }
+    EmergencyStore.skippingUntil(this, entry.id)?.let { until ->
+      clearOverlay()
+      scheduleSkipEnd(until)
+      return
+    }
+    if (entry.id == reminderDismissedId && System.currentTimeMillis() < reminderDismissedUntil) {
+      clearOverlay()
+      scheduleSkipEnd(reminderDismissedUntil)
+      return
+    }
     if (overlay != null && (overlayEntryId != entry.id || activeTargetPackage != foregroundPackage)) {
       clearOverlay()
     }
     previousPackage = foregroundPackage
     activeTargetPackage = foregroundPackage
     if (overlay == null) showOverlay(entry, foregroundPackage)
+  }
+
+  private val skipEnded = Runnable { lastForegroundPackage?.let { reconcileForeground(it) } }
+
+  /** One small banner per prayer window while a call keeps the app open. */
+  private var callNoteEntryId: String? = null
+
+  private fun remindDuringCall(entry: BlockerScheduleEntry) {
+    if (callNoteEntryId == entry.id) return
+    callNoteEntryId = entry.id
+    val prayerName = OverlayText.get(this, "prayer.${entry.prayer}", entry.prayer)
+    val note = textView(OverlayText.get(this, "inCall", "Sedang dalam panggilan · jangan lupa salat {prayer} setelahnya", mapOf("prayer" to prayerName)),
+      13f, Color.WHITE, R.font.plus_jakarta_sans_semibold).apply {
+      setPadding(dp(18), dp(12), dp(18), dp(12))
+      background = rounded(Color.parseColor("#F20A2A47"), 22)
+    }
+    val params = WindowManager.LayoutParams(-2, -2, overlayType(),
+      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT)
+      .apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(56) }
+    val manager = getSystemService(WINDOW_SERVICE) as WindowManager
+    runCatching { manager.addView(note, params) }.onSuccess {
+      mainHandler.postDelayed({ runCatching { manager.removeView(note) } }, 6_000L)
+    }
+  }
+
+  private fun scheduleSkipEnd(until: Long) {
+    mainHandler.removeCallbacks(skipEnded)
+    mainHandler.postDelayed(skipEnded, (until - System.currentTimeMillis()).coerceAtLeast(0L) + 500L)
   }
 
   override fun onInterrupt() {
@@ -165,6 +271,10 @@ class AzamAccessibilityService : AccessibilityService() {
     }
     mainHandler.removeCallbacksAndMessages(null)
     clearOverlay()
+    reels?.clear()
+    reels = null
+    popups?.destroy()
+    popups = null
     if (instance === this) instance = null
     super.onDestroy()
   }
@@ -191,6 +301,10 @@ class AzamAccessibilityService : AccessibilityService() {
     }
   }
 
+  fun onReelsConfigChanged() {
+    mainHandler.post { reels?.onConfigChanged() }
+  }
+
   fun clearOverlay() {
     if (Looper.myLooper() != Looper.getMainLooper()) {
       mainHandler.post { clearOverlay() }
@@ -207,6 +321,18 @@ class AzamAccessibilityService : AccessibilityService() {
     activeTargetPackage = null
   }
 
+  private val activityCache = HashMap<String, Boolean>()
+
+  private fun isActivityWindow(pkg: String, className: String?): Boolean {
+    if (className.isNullOrBlank()) return false
+    val key = "$pkg/$className"
+    activityCache[key]?.let { return it }
+    val result = runCatching { packageManager.getActivityInfo(ComponentName(pkg, className), 0); true }.getOrDefault(false)
+    if (activityCache.size > 400) activityCache.clear()
+    activityCache[key] = result
+    return result
+  }
+
   private fun isAzamActivity(className: String?): Boolean {
     if (className == null) return false
     return runCatching {
@@ -215,15 +341,31 @@ class AzamAccessibilityService : AccessibilityService() {
     }.getOrDefault(false)
   }
 
+  // Called from the playback service and media callbacks: views may only be touched on the main thread.
   fun onNativeAdhanStarted(entryId: String) {
-    if (overlayEntryId == entryId) overlayStatusText?.text = "Azan berkumandang"
+    mainHandler.post { if (overlayEntryId == entryId) overlayStatusText?.text = OverlayText.get(this, "adhanPlaying", "Azan berkumandang") }
   }
 
+  /** The adhan (or its Settings test) started or stopped: show or remove the card with the mute button. */
+  fun onAdhanSoundChanged() {
+    popups?.refresh()
+  }
+
+  internal fun foregroundPackage(): String? = lastForegroundPackage
+  internal fun pauseScreenShowing(): Boolean = overlay != null
+
   fun onNativeAdhanFinished(entryId: String) {
-    if (overlayEntryId == entryId) overlayStatusText?.text = "Azan selesai · silakan check-in"
+    mainHandler.post { if (overlayEntryId == entryId) overlayStatusText?.text = OverlayText.get(this, "adhanDone", "Azan selesai · silakan check-in") }
   }
 
   private fun showOverlay(entry: BlockerScheduleEntry, targetPackage: String) {
+    val zone = BlockerStore.timeZone(BlockerStore.parse(this).timezone)
+    val adhanAt = BlockerStore.parseStartMillis(entry, zone, 0L)
+    val now = System.currentTimeMillis()
+    if (adhanAt != null && now < adhanAt) {
+      showReminderOverlay(entry, targetPackage, adhanAt)
+      return
+    }
     val manager = getSystemService(WINDOW_SERVICE) as WindowManager
     val root = FrameLayout(this).apply {
       setBackgroundColor(Color.parseColor("#091F32"))
@@ -237,19 +379,20 @@ class AzamAccessibilityService : AccessibilityService() {
       setPadding(dp(24), dp(28), dp(24), dp(24))
       background = cardBackground()
     }
-    val eyebrow = textView("WAKTU UNTUK BERJEDA", 11f, COLOR_GOLD, R.font.plus_jakarta_sans_semibold)
-    val title = textView("Saatnya ${entry.prayer}", 28f, Color.WHITE, R.font.plus_jakarta_sans_extrabold)
+    val prayerName = OverlayText.get(this, "prayer.${entry.prayer}", entry.prayer)
+    val eyebrow = textView(OverlayText.get(this, "eyebrow", "WAKTU UNTUK BERJEDA"), 11f, COLOR_GOLD, R.font.plus_jakarta_sans_semibold)
+    val title = textView(OverlayText.get(this, "title", "Saatnya {prayer}", mapOf("prayer" to prayerName)), 28f, Color.WHITE, R.font.plus_jakarta_sans_extrabold)
     val time = textView(entry.time.replace(':', '.'), 32f, COLOR_GOLD, R.font.plus_jakarta_sans_extrabold)
     val description = textView(
-      "${applicationLabel(targetPackage)} dijeda sampai kamu selesai dan mencatat salat.",
+      OverlayText.get(this, "desc", "{app} dijeda sampai kamu selesai dan mencatat salat.", mapOf("app" to applicationLabel(targetPackage))),
       14f,
       COLOR_TEXT_SOFT,
       R.font.plus_jakarta_sans_regular,
     ).apply { gravity = Gravity.CENTER }
     val adhanStatus = when {
-      BlockerStore.activeAdhanEntryId(this) == entry.id -> "Azan berkumandang"
-      BlockerStore.lastAdhanEntryId(this) == entry.id -> "Azan selesai · silakan check-in"
-      else -> "Menunggu waktu salat"
+      BlockerStore.activeAdhanEntryId(this) == entry.id -> OverlayText.get(this, "adhanPlaying", "Azan berkumandang")
+      BlockerStore.lastAdhanEntryId(this) == entry.id -> OverlayText.get(this, "adhanDone", "Azan selesai · silakan check-in")
+      else -> OverlayText.get(this, "waiting", "Menunggu waktu salat")
     }
     val status = textView(
       adhanStatus,
@@ -262,13 +405,13 @@ class AzamAccessibilityService : AccessibilityService() {
       includeFontPadding = false
     }
     val helper = textView(
-      "Tekan dan tahan 5 detik untuk memvalidasi salat.",
+      OverlayText.get(this, "helper", "Tekan dan tahan 5 detik untuk memvalidasi salat."),
       11f,
       COLOR_TEXT_MUTED,
       R.font.plus_jakarta_sans_regular,
     ).apply { gravity = Gravity.CENTER }
     val note = textView(
-      "Peringatan: aplikasi target akan kembali dijeda sebelum check-in selesai.",
+      OverlayText.get(this, "note", "Peringatan: aplikasi target akan kembali dijeda sebelum check-in selesai."),
       11f,
       COLOR_GOLD_SOFT,
       R.font.plus_jakarta_sans_semibold,
@@ -281,7 +424,7 @@ class AzamAccessibilityService : AccessibilityService() {
     val progressFill = View(this).apply { background = rounded(COLOR_PROGRESS, 18) }
     button.addView(progressFill, FrameLayout.LayoutParams(0, -1, Gravity.START))
     val ring = HoldProgressView(this)
-    val buttonLabel = textView("Tahan 5 Detik untuk Konfirmasi", 15f, Color.WHITE, R.font.plus_jakarta_sans_semibold)
+    val buttonLabel = textView(OverlayText.get(this, "hold", "Tahan 5 Detik untuk Konfirmasi"), 15f, COLOR_ON_ACTION, R.font.plus_jakarta_sans_semibold)
     val buttonContent = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER
@@ -301,7 +444,7 @@ class AzamAccessibilityService : AccessibilityService() {
       progressFill.layoutParams = FrameLayout.LayoutParams(0, -1, Gravity.START)
       progressFill.requestLayout()
       ring.progress = 0f
-      buttonLabel.text = "Tahan 5 Detik untuk Konfirmasi"
+      buttonLabel.text = OverlayText.get(this, "hold", "Tahan 5 Detik untuk Konfirmasi")
       helper.text = "Tekan dan tahan 5 detik untuk memvalidasi salat."
       helper.setTextColor(COLOR_TEXT_MUTED)
     }
@@ -330,6 +473,8 @@ class AzamAccessibilityService : AccessibilityService() {
     button.setOnTouchListener { view, event ->
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
+          // Inside a ScrollView: a tiny finger drift must not cancel the 5-second hold.
+          view.parent?.requestDisallowInterceptTouchEvent(true)
           holdStartedAt = SystemClock.uptimeMillis()
           holdTriggered = false
           view.alpha = 0.9f
@@ -352,20 +497,108 @@ class AzamAccessibilityService : AccessibilityService() {
       }
     }
 
-    card.addView(prayerIcon(entry.prayer), marginLp(dp(82), dp(82), bottomDp = 18))
+    val rakaat = textView(OverlayText.get(this, "rakaat", "Mulai hitung rakaat  ·  PRO"), 14f, COLOR_GOLD, R.font.plus_jakarta_sans_semibold).apply {
+      background = GradientDrawable().apply {
+        cornerRadius = dp(18).toFloat()
+        setStroke(dp(1), COLOR_GOLD)
+      }
+      isClickable = true
+      setOnClickListener { openRakaat(entry) }
+    }
+
+    card.addView(prayerIcon(entry.prayer), marginLp(dp(64), dp(64), bottomDp = 14))
     card.addView(eyebrow, marginLp(-1, dp(24), bottomDp = 4))
     card.addView(title, marginLp(-1, dp(42), bottomDp = 2))
     card.addView(time, marginLp(-1, dp(50), bottomDp = 8))
     card.addView(description, marginLp(-1, -2, bottomDp = 12))
     card.addView(status, marginLp(-1, dp(34), bottomDp = 18))
-    card.addView(button, marginLp(-1, dp(56), bottomDp = 12))
+    card.addView(button, marginLp(-1, dp(56), bottomDp = 10))
+    card.addView(rakaat, marginLp(-1, dp(52), bottomDp = 12))
     card.addView(helper, marginLp(-1, -2, bottomDp = 10))
     card.addView(note, marginLp(-1, -2))
+    emergencyView(entry)?.let { card.addView(it, marginLp(-1, dp(44), topDp = 6)) }
 
-    root.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply {
+    attachOverlay(manager, root, card, entry, targetPackage, status)
+  }
+
+  /**
+   * Shown from the reminder start until the adhan: a calm verse card. It can be dismissed until
+   * the adhan, when the full pause screen (with the rak'ah counter) comes back.
+   */
+  private fun showReminderOverlay(entry: BlockerScheduleEntry, targetPackage: String, adhanAt: Long) {
+    val manager = getSystemService(WINDOW_SERVICE) as WindowManager
+    val root = FrameLayout(this).apply {
+      setBackgroundColor(Color.parseColor("#091F32"))
+      isClickable = true
+      setPadding(dp(20), 0, dp(20), 0)
+    }
+    val card = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      gravity = Gravity.CENTER_HORIZONTAL
+      setPadding(dp(24), dp(28), dp(24), dp(24))
+      background = cardBackground()
+    }
+    val prayerName = OverlayText.get(this, "prayer.${entry.prayer}", entry.prayer)
+    val eyebrow = textView(OverlayText.get(this, "soonEyebrow", "MENJELANG AZAN"), 11f, COLOR_GOLD, R.font.plus_jakarta_sans_semibold)
+    val title = textView(OverlayText.get(this, "soonTitle", "Bersiap {prayer}", mapOf("prayer" to prayerName)), 26f, Color.WHITE, R.font.plus_jakarta_sans_extrabold)
+    val time = textView(entry.time.replace(':', '.'), 30f, COLOR_GOLD, R.font.plus_jakarta_sans_extrabold)
+    card.addView(prayerIcon(entry.prayer), marginLp(dp(56), dp(56), bottomDp = 14))
+    card.addView(eyebrow, marginLp(-1, dp(22), bottomDp = 4))
+    card.addView(title, marginLp(-1, dp(38), bottomDp = 2))
+    card.addView(time, marginLp(-1, dp(44), bottomDp = 16))
+    AyatCards.pick(this, entry.id)?.let { ayat ->
+      val box = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = rounded(Color.parseColor("#14466E"), 20)
+        setPadding(dp(18), dp(18), dp(18), dp(16))
+      }
+      box.addView(TextView(this).apply {
+        text = ayat.arabic
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+        setTextColor(Color.WHITE)
+        gravity = Gravity.CENTER
+        textDirection = View.TEXT_DIRECTION_RTL
+        setLineSpacing(dp(6).toFloat(), 1f)
+      }, marginLp(-1, -2, bottomDp = 12))
+      if (ayat.translation.isNotBlank()) {
+        box.addView(textView(ayat.translation, 14f, COLOR_TEXT_SOFT, R.font.plus_jakarta_sans_regular).apply {
+          setLineSpacing(dp(3).toFloat(), 1f)
+        }, marginLp(-1, -2, bottomDp = 10))
+      }
+      box.addView(textView(ayat.reference, 11f, COLOR_GOLD_SOFT, R.font.plus_jakarta_sans_semibold), marginLp(-1, -2))
+      card.addView(box, marginLp(-1, -2, bottomDp = 18))
+    }
+    val ready = textView(OverlayText.get(this, "soonReady", "Siap, ingatkan saat azan"), 15f, COLOR_ON_ACTION, R.font.plus_jakarta_sans_semibold).apply {
+      background = rounded(COLOR_PRIMARY, 18)
+      isClickable = true
+      setOnClickListener {
+        reminderDismissedId = entry.id
+        reminderDismissedUntil = adhanAt
+        clearOverlay()
+        scheduleSkipEnd(adhanAt)
+      }
+    }
+    card.addView(ready, marginLp(-1, dp(56)))
+    mainHandler.removeCallbacks(phaseSwitch)
+    mainHandler.postDelayed(phaseSwitch, (adhanAt - System.currentTimeMillis()).coerceAtLeast(0L) + 300L)
+    attachOverlay(manager, root, card, entry, targetPackage, null)
+  }
+
+  private fun attachOverlay(manager: WindowManager, root: FrameLayout, card: View, entry: BlockerScheduleEntry, targetPackage: String, status: TextView?) {
+    // Scrolls on small screens and large fonts instead of clipping the buttons.
+    val scroll = ScrollView(this).apply {
+      isFillViewport = true
+      isVerticalScrollBarEnabled = false
+    }
+    val holder = FrameLayout(this)
+    holder.addView(card, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER).apply {
       leftMargin = dp(4)
       rightMargin = dp(4)
+      topMargin = dp(24)
+      bottomMargin = dp(24)
     })
+    scroll.addView(holder, FrameLayout.LayoutParams(-1, -2))
+    root.addView(scroll, FrameLayout.LayoutParams(-1, -1))
     val params = WindowManager.LayoutParams(
       -1,
       -1,
@@ -386,7 +619,35 @@ class AzamAccessibilityService : AccessibilityService() {
     }
   }
 
-  private fun prayerIcon(prayer: String): ImageView = ImageView(this).apply {
+  /** "Pause 5 min (3 left today)". Two taps on purpose: one accidental tap does nothing. */
+  private fun emergencyView(entry: BlockerScheduleEntry): View? {
+    if (EmergencyStore.allowance(this) == 0) return null
+    val left = EmergencyStore.remaining(this)
+    val minutes = EmergencyStore.minutes(this).toString()
+    val idle = if (left > 0) OverlayText.get(this, "pause", "Jeda {minutes} menit (sisa {left} hari ini)", mapOf("minutes" to minutes, "left" to left.toString()))
+    else OverlayText.get(this, "pauseNone", "Jatah jeda hari ini sudah habis")
+    var armed = false
+    val view = textView(idle, 12f, if (left > 0) COLOR_GOLD_SOFT else COLOR_TEXT_MUTED, R.font.plus_jakarta_sans_semibold).apply {
+      gravity = Gravity.CENTER
+      isClickable = left > 0
+    }
+    val disarm = Runnable { armed = false; view.text = idle }
+    if (left > 0) view.setOnClickListener {
+      if (!armed) {
+        armed = true
+        view.text = OverlayText.get(this, "pauseConfirm", "Ketuk sekali lagi untuk jeda {minutes} menit", mapOf("minutes" to minutes))
+        mainHandler.postDelayed(disarm, 3000L)
+        return@setOnClickListener
+      }
+      mainHandler.removeCallbacks(disarm)
+      val until = EmergencyStore.use(this, entry.id) ?: return@setOnClickListener
+      clearOverlay()
+      scheduleSkipEnd(until)
+    }
+    return view
+  }
+
+  internal fun prayerIcon(prayer: String): ImageView = ImageView(this).apply {
     val resource = when (prayer.lowercase(Locale.US)) {
       "subuh" -> R.drawable.icon_subuh
       "zuhur", "dzuhur" -> R.drawable.icon_zuhur
@@ -397,6 +658,24 @@ class AzamAccessibilityService : AccessibilityService() {
     setImageResource(resource)
     scaleType = ImageView.ScaleType.FIT_CENTER
     contentDescription = "Ikon salat $prayer"
+  }
+
+  /** Opens the rak'ah counter in Azam (the Pro gate lives in the app). Not a check-in. */
+  private fun openRakaat(entry: BlockerScheduleEntry) {
+    val uri = Uri.Builder().scheme("azam").authority("rakaat").path("/")
+      .appendQueryParameter("date", entry.date)
+      .appendQueryParameter("prayer", entry.prayer)
+      .build()
+    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+      setPackage(packageName())
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    }
+    runCatching { startActivity(intent) }.onSuccess {
+      openingAzamUntil = SystemClock.uptimeMillis() + 1_500L
+      mainHandler.removeCallbacks(finishHandoff)
+      mainHandler.postDelayed(finishHandoff, 1_500L)
+      clearOverlay()
+    }.onFailure { Log.e("AzamBlocker", "Could not open the rakaat counter", it) }
   }
 
   private fun openAzam(entry: BlockerScheduleEntry, targetPackage: String) {
@@ -492,14 +771,18 @@ class AzamAccessibilityService : AccessibilityService() {
   companion object {
     @Volatile var instance: AzamAccessibilityService? = null
 
-    private val COLOR_PRIMARY = Color.parseColor("#2188D9")
-    private val COLOR_PROGRESS = Color.parseColor("#166099")
+    // Buttons are gold like the app's (src/theme.ts action / actionDeep / onAction), never blue.
+    private val COLOR_PRIMARY = Color.parseColor("#F2B93B")
+    private val COLOR_PROGRESS = Color.parseColor("#D29A1F")
+    private val COLOR_ON_ACTION = Color.parseColor("#3A2A08")
     private val COLOR_PRIMARY_DARK = Color.parseColor("#1768A8")
     private val COLOR_DEEP_BLUE = Color.parseColor("#123F63")
     private val COLOR_GOLD = Color.parseColor("#F5C042")
     private val COLOR_GOLD_SOFT = Color.parseColor("#F6D98B")
     private val COLOR_TEXT_SOFT = Color.parseColor("#D7E9F5")
     private val COLOR_TEXT_MUTED = Color.parseColor("#B7D3E6")
+
+    fun isRunning(): Boolean = instance != null
 
     fun isEnabled(context: Context): Boolean {
       val enabled = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
@@ -517,11 +800,11 @@ private class HoldProgressView(context: Context) : View(context) {
     }
 
   private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    color = Color.argb(82, 255, 255, 255)
+    color = Color.argb(70, 58, 42, 8)
     style = Paint.Style.STROKE
   }
   private val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    color = Color.WHITE
+    color = Color.parseColor("#3A2A08")
     style = Paint.Style.STROKE
     strokeCap = Paint.Cap.ROUND
   }

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppState, Linking } from 'react-native';
 import { api } from './api';
+import { translate } from './i18n';
 import { storage } from './utils/storage';
 import { proUserKey, type ProEntitlement } from './pro';
+import { GIFT_OFFER_ID } from './pro-offer';
 import { playBilling, type BillingOffer, type BillingPlan, type BillingPurchase } from '../modules/azam-billing/src';
 
 export type BillingState = 'idle' | 'checkout' | 'pending' | 'verifying' | 'retry' | 'error';
@@ -10,8 +12,9 @@ export type BillingPreparation = {
   product_id: string; base_plan_id: BillingPlan; offer_id: string | null;
   obfuscated_account_id: string; trial_eligible: boolean;
 };
-export function selectBillingOffer(offers: BillingOffer[], plan: BillingPlan, trialEligible: boolean) {
+export function selectBillingOffer(offers: BillingOffer[], plan: BillingPlan, trialEligible: boolean, gift = false) {
   const matching = offers.filter(value => value.basePlanId === plan && value.productId === 'azam_pro');
+  if (gift) return matching.find(value => value.offerId === GIFT_OFFER_ID && (value.introPriceMicros || 0) > 0) || null;
   return (trialEligible ? matching.find(value => value.offerId === `trial-${plan}-3d` && value.trialDays === 3) : undefined)
     || matching.find(value => value.offerId === null) || null;
 }
@@ -61,7 +64,7 @@ export function useBilling(user: { user_id: string; guest?: boolean } | null,
           await storage.secureSet(pendingKey(userId), (await pendingTokens(userId)).filter(token => token !== purchase.purchaseToken) as any);
           setState('error');
         } else setState('retry');
-        setError(cause.message || 'Pembelian sedang diverifikasi. Coba pulihkan pembelian.');
+        setError(cause.message || translate('ui3.billing.verifying'));
       }
     });
     jobs.current.set(jobKey, job);
@@ -74,7 +77,7 @@ export function useBilling(user: { user_id: string; guest?: boolean } | null,
   }, []);
   const restore = useCallback(async (recoverCheckout = false) => {
     const userId = user?.user_id;
-    if (!userId || user?.guest || !playBilling.supported) return;
+    if (!userId || !playBilling.supported) return;
     if (restoreFlight.current) return restoreFlight.current;
     const job = (async () => {
       const owned = await playBilling.getPurchases();
@@ -98,10 +101,12 @@ export function useBilling(user: { user_id: string; guest?: boolean } | null,
     })();
     restoreFlight.current = job;
     try { await job; } finally { if (restoreFlight.current === job) restoreFlight.current = null; }
-  }, [user?.guest, user?.user_id, verify]);
-  const buy = useCallback(async (plan: BillingPlan) => {
+  }, [user?.user_id, verify]);
+  /** `trial: false` buys the plan straight away even when the account could still start the free trial; `gift` uses the welcome-gift discount offer. */
+  const buy = useCallback(async (plan: BillingPlan, trial = true, gift = false) => {
     if (busy.current) return;
-    if (!user?.user_id || user.guest) throw new Error('Hubungkan akun Google sebelum berlangganan.');
+    // No sign-in needed: Google Play takes the payment; a guest account can subscribe and restore.
+    if (!user?.user_id) throw new Error(translate('ui9.billing.noAccount'));
     const userId = user.user_id;
     busy.current = true; setError(''); setState('checkout');
     try {
@@ -110,9 +115,9 @@ export function useBilling(user: { user_id: string; guest?: boolean } | null,
       const owned = await playBilling.getPurchases();
       const current = owned.find(value => value.products.includes('azam_pro') && value.state === 'purchased');
       if (owned.some(value => value.products.includes('azam_pro') && value.state === 'pending')) { busy.current = false; setState('pending'); return; }
-      const offer = selectBillingOffer(freshOffers, plan, preparation.trial_eligible && !current);
-      if (!offer) throw new Error('Paket belum tersedia untuk akun Google Play Anda.');
-      if (current && current.accountId && current.accountId !== preparation.obfuscated_account_id) throw new Error('Langganan Google Play ini terkait dengan akun Azam lain.');
+      const offer = selectBillingOffer(freshOffers, plan, trial && preparation.trial_eligible && !current, gift && !current);
+      if (!offer) throw new Error(translate('ui3.billing.noOffer'));
+      if (current && current.accountId && current.accountId !== preparation.obfuscated_account_id) throw new Error(translate('ui3.billing.otherAccount'));
       if (owner.current !== userId) return;
       const result = await playBilling.purchase(offer, preparation.obfuscated_account_id, current?.purchaseToken || null);
       if (owner.current !== userId) return;
@@ -126,13 +131,13 @@ export function useBilling(user: { user_id: string; guest?: boolean } | null,
   useEffect(() => {
     busy.current = false; restoreFlight.current = null;
     const reset = setTimeout(() => { setState('idle'); setError(''); }, 0);
-    if (!user?.user_id || user.guest || !playBilling.supported) return () => clearTimeout(reset);
+    if (!user?.user_id || !playBilling.supported) return () => clearTimeout(reset);
     const userId = user.user_id;
     const listener = playBilling.subscribe(event => {
       if (owner.current !== userId) return;
       busy.current = false;
       if (event.code === 1) { setState('idle'); return; }
-      if (event.code !== 0) { setState('error'); setError('Google Play belum dapat memproses pembayaran. Coba lagi.'); return; }
+      if (event.code !== 0) { setState('error'); setError(translate('ui3.billing.payFailed')); return; }
       for (const purchase of event.purchases) void verify(purchase, userId);
     });
     let lastRestore = 0;
@@ -151,7 +156,7 @@ export function useBilling(user: { user_id: string; guest?: boolean } | null,
       if (['retry', 'pending'].includes(stateRef.current) || Date.now() - lastRestore >= 5 * 60000) run();
     }, 60000);
     return () => { clearTimeout(reset); listener.remove(); subscription.remove(); clearInterval(timer); };
-  }, [restore, user?.guest, user?.user_id, verify]);
+  }, [restore, user?.user_id, verify]);
   return { supported: playBilling.supported, offers, state, error, loadOffers, buy, restore,
     manage: () => Linking.openURL('https://play.google.com/store/account/subscriptions?sku=azam_pro&package=com.emergent.qurandaily.fst79v') };
 }

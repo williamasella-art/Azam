@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { AppState, Platform, type ScrollView, type View } from 'react-native';
-import { useApp } from './AppContext';
+import { useApp, useModal } from './AppContext';
 import { isTutorialScheduleReady, PRAYER_TUTORIAL_MODAL, prayerTutorialKey, type TutorialPrayer } from './prayer-checkin-tutorial';
 import { storage } from './utils/storage';
 
@@ -9,8 +9,8 @@ export function usePrayerCheckinTutorial({ ready, schedule, row, scroll, scrollO
   ready: boolean; schedule: TutorialPrayer[]; row: RefObject<View | null>;
   scroll: RefObject<ScrollView | null>; scrollOffset: RefObject<number>; rowWidth: number;
 }) {
-  const { user, modal, setModal, checking, showIntro, settings,
-    checkinTutorialRequest, setCheckinTutorialRequest } = useApp();
+  const { user, setModal, checking, showIntro, settings,
+    checkinTutorialRequest, setCheckinTutorialRequest } = useApp(); const modal = useModal();
   const userId: string | undefined = user?.user_id;
   const [stored, setStored] = useState<{ userId: string; seen: boolean } | null>(null);
   const [active, setActive] = useState(AppState.currentState !== 'background' && AppState.currentState !== 'inactive');
