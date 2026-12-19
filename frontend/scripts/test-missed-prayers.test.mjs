@@ -117,3 +117,10 @@ test('every language has the new wording', () => {
     assert.equal(text.split(`"${key}":`).length - 1, 4, key);
   }
 });
+
+test('the "Prayed X yet?" follow-up is on by default at a minute value the sheet offers', () => {
+  assert.match(read('../backend/server.py'), /notif_followup: Literal\[0, 15, 30, 60\] = 30/);
+  assert.match(read('src/components/PrayerNotifications.tsx'), /DEFAULT_FOLLOWUP_MINUTES = 30;/);
+  assert.match(read('src/components/SetupSheets.tsx'), /notif_followup \?\? DEFAULT_FOLLOWUP_MINUTES/);
+  assert.doesNotMatch(read('src/components/PrayerNotifications.tsx'), /notif_followup \?\? 20/);
+});

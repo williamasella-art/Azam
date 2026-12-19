@@ -212,7 +212,9 @@ class Settings(BaseModel):
     # logged, the tone, and in-app sound effects.
     notif_prayers: list[Literal['Subuh', 'Zuhur', 'Asar', 'Magrib', 'Isya']] = Field(default_factory=lambda: ['Subuh', 'Zuhur', 'Asar', 'Magrib', 'Isya'])
     notif_before: Literal[0, 5, 10, 15, 20, 30] = 5
-    notif_followup: Literal[0, 15, 30, 60] = 0
+    # On by default: "Prayed X yet?" 30 min after the adhan if it is not logged. With the app open, its own
+    # question at 20 min (AdhanPlayer) comes first and cancels this one, so it is never asked twice.
+    notif_followup: Literal[0, 15, 30, 60] = 30
     # After Isya, one recap of the day's prayers not logged yet (qadha or forgot to log), so the streak is not lost unnoticed.
     notif_recap: bool = True
     notif_sound: Literal['soft', 'chime', 'dawn', 'system', 'silent', 'embun', 'senandung', 'teduh'] = 'soft'

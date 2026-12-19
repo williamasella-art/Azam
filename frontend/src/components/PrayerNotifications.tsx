@@ -14,6 +14,8 @@ const IDS_KEY = 'prayer-notification-ids';
 const ADHAN_CATEGORY = 'prayer-adhan-v1';
 /** Pre-adhan reminder lead time when the user never picked one. */
 export const DEFAULT_BEFORE_MINUTES = 5;
+/** "Prayed X yet?" lead time when the user never picked one (matches the server default; one of the sheet's chips). */
+export const DEFAULT_FOLLOWUP_MINUTES = 30;
 
 /**
  * Cancels only the prayer reminders, leaving user alarms scheduled. Not only the ids stored by the last run: runs that
@@ -86,7 +88,7 @@ export function PrayerNotifications() {
     enabled: !!settings?.notifications,
     prayers: Array.isArray(settings?.notif_prayers) ? settings.notif_prayers : ['Subuh', 'Zuhur', 'Asar', 'Magrib', 'Isya'],
     before: Number(settings?.notif_before ?? DEFAULT_BEFORE_MINUTES),
-    followup: Number(settings?.notif_followup ?? 20),
+    followup: Number(settings?.notif_followup ?? DEFAULT_FOLLOWUP_MINUTES),
     // A lapsed Pro user (or an unknown value) falls back to the free tone.
     sound: effectiveTone((settings?.notif_sound || 'soft') as NotifSound, hasPro(settings)),
     // The evening recap of unlogged prayers: for people who log prayers, and not while haid or nifas excuses them.

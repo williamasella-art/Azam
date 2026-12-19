@@ -9,6 +9,7 @@ import { blocker, brandFamily, getNativeAlarmTimingStatus, isNativeBlocker, open
 import { openSettings, requestNotifications } from '@/src/permissions';
 import { effectiveTone, isProTone, playSfx, previewTone, setSfxEnabled, toneLabelKey, type NotifSound } from '@/src/sfx';
 import { hasPro } from '@/src/pro';
+import { DEFAULT_FOLLOWUP_MINUTES } from '@/src/components/PrayerNotifications';
 import {
   METHOD_LABEL, METHOD_ORDER, recommendedMadhab, recommendedMethod, resolvePrayerCalc,
   type CalcChoice, type MadhabChoice,
@@ -99,7 +100,7 @@ export function NotificationPrefsSheet() {
   const pro = hasPro(settings);
   const [prayers, setPrayers] = useState<string[]>(Array.isArray(settings?.notif_prayers) ? settings.notif_prayers : [...ALL_PRAYERS]);
   const [before, setBefore] = useState<number>(Number(settings?.notif_before ?? 5));
-  const [followup, setFollowup] = useState<number>(Number(settings?.notif_followup ?? 20));
+  const [followup, setFollowup] = useState<number>(Number(settings?.notif_followup ?? DEFAULT_FOLLOWUP_MINUTES));
   const [recap, setRecap] = useState<boolean>(settings?.notif_recap !== false);
   // A Pro tone kept after Pro ended shows (and saves) as the tone that really plays.
   const [sound, setSound] = useState<NotifSound>(effectiveTone((settings?.notif_sound as NotifSound) || 'soft', pro));

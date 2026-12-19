@@ -134,12 +134,13 @@ def test_settings_are_isolated_per_user(api_client: requests.Session, api_base_u
     assert other.json()["city"] != "Surabaya"
 
 
-def test_evening_recap_setting_defaults_on_and_saves(api_client: requests.Session, api_base_url: str):
+def test_missed_prayer_reminders_default_on_and_save(api_client: requests.Session, api_base_url: str):
     token = api_client.post(f"{api_base_url}/api/auth/guest").json()["session_token"]
     api_client.headers.update({"Authorization": f"Bearer {token}"})
     first = api_client.get(f"{api_base_url}/api/settings")
     assert first.status_code == 200
     assert first.json()["notif_recap"] is True
+    assert first.json()["notif_followup"] == 30
     put = api_client.put(f"{api_base_url}/api/settings", json={**first.json(), "notif_recap": False})
     assert put.status_code == 200
     assert api_client.get(f"{api_base_url}/api/settings").json()["notif_recap"] is False
