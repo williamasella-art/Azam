@@ -213,8 +213,9 @@ export function applyLocalCheckin(
 ): ProgressData {
   const value = current || { today: [], date: today, recent: {}, calendar: {}, completed_dates: [], total: 0, complete_days: 0 };
   const calendar = { ...(value.calendar || {}) };
-  const knownDay = Array.isArray(calendar[date]) || (date === today && Array.isArray(value.today));
-  const previous = knownDay ? normalizePrayers(calendar[date] || (date === today ? value.today : [])) : normalizePrayers(basePrayers);
+  const recentDay = value.recent?.[date];
+  const knownDay = Array.isArray(calendar[date]) || Array.isArray(recentDay) || (date === today && Array.isArray(value.today));
+  const previous = knownDay ? normalizePrayers(calendar[date] || recentDay || (date === today ? value.today : [])) : normalizePrayers(basePrayers);
   const nextForDate = updatePrayerList(previous, prayer, completed);
   calendar[date] = nextForDate;
 

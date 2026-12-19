@@ -4,6 +4,7 @@ import Animated, { Easing, FadeInDown, LayoutAnimationConfig, useAnimatedStyle, 
 import { LinearGradient } from 'expo-linear-gradient';
 import { ICON3D, IMG } from '@/src/assets';
 import { FastingCard } from '@/src/components/Fasting';
+import { MissedYesterdayCard } from '@/src/components/MissedPrayersCard';
 import { SedekahHomeCard } from '@/src/components/SedekahCard';
 import { SEDEKAH_ENABLED } from '@/src/sedekah';
 import { PrayerHeroBackground } from '@/src/components/PrayerHeroBackground';
@@ -171,6 +172,7 @@ export function Home({ tutorialReady = true }: { tutorialReady?: boolean }) {
           {prayers.error && <T size={11} muted>{t('common.retry')}</T>}
         </Animated.View>
         <Animated.View style={[s.contentInner, rise3]}>
+        <MissedYesterdayCard />
         <FastingCard />
         <View style={s.grid}>{tiles.map(tile => <View key={tile.key} style={s.tileWrap}>
           <Tap testID={`home-${tile.key}-button`} onPress={tile.onPress} style={s.tile} accessibilityLabel={tile.label}>

@@ -642,11 +642,13 @@ function AppCore({ children }: { children: React.ReactNode }) {
   const checkin = async (name: string, date = day, options?: { completed?: boolean; showSuccess?: boolean; returnToTarget?: boolean; status?: PrayerStatus; reason?: DelayReason | null }) => {
     if (checking) return false;
     setChecking(true);
-    const alreadyCompleted = (date === day ? progress.data?.today : progress.data?.calendar?.[date])?.includes(name) ?? false;
+    // `calendar` holds only the month on screen; `recent` the last seven days (yesterday, on the 1st of a month).
+    const dayList = date === day ? progress.data?.today : progress.data?.calendar?.[date] ?? progress.data?.recent?.[date];
+    const alreadyCompleted = dayList?.includes(name) ?? false;
     const completed = options?.completed ?? !alreadyCompleted;
     try {
       if (!user?.user_id) throw new Error(translate('ui3.app.noSession'));
-      const basePrayers = (date === day ? progress.data?.today : progress.data?.calendar?.[date]) || [];
+      const basePrayers = dayList || [];
       const detail = completed ? { status: options?.status || 'ontime' as PrayerStatus, reason: options?.status && options.status !== 'ontime' ? options.reason ?? null : null } : {};
       await enqueueCheckin(user.user_id, { date, prayer: name as PrayerName, completed, basePrayers: basePrayers as PrayerName[], ...detail });
       const nextProgress = applyLocalCheckin(progress.data, date, name as PrayerName, completed, day, basePrayers as PrayerName[], detail);

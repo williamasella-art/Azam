@@ -213,6 +213,8 @@ class Settings(BaseModel):
     notif_prayers: list[Literal['Subuh', 'Zuhur', 'Asar', 'Magrib', 'Isya']] = Field(default_factory=lambda: ['Subuh', 'Zuhur', 'Asar', 'Magrib', 'Isya'])
     notif_before: Literal[0, 5, 10, 15, 20, 30] = 5
     notif_followup: Literal[0, 15, 30, 60] = 0
+    # After Isya, one recap of the day's prayers not logged yet (qadha or forgot to log), so the streak is not lost unnoticed.
+    notif_recap: bool = True
     notif_sound: Literal['soft', 'chime', 'dawn', 'system', 'silent', 'embun', 'senandung', 'teduh'] = 'soft'
     ui_sounds: bool = True
     # Emergency skips per day on the Android pause screen (0 = Strict Mode).

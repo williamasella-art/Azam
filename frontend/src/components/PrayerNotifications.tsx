@@ -8,6 +8,7 @@ import { ayatFor, ayatRef, ayatText } from '@/src/ayat-cards';
 import { effectiveTone, NOTIF_TONES, type NotifSound } from '@/src/sfx';
 import { hasPro } from '@/src/pro';
 import { planPrayerReminders, type PlannedReminder } from '@/src/prayer-reminders';
+import { logsPrayers } from '@/src/missed-prayers';
 
 const IDS_KEY = 'prayer-notification-ids';
 const ADHAN_CATEGORY = 'prayer-adhan-v1';
@@ -57,23 +58,28 @@ function content(item: PlannedReminder, sound: NotifSound, silent: boolean) {
   const prayer = translate(`prayer.${item.prayer}` as any);
   const title = item.kind === 'before' ? translate('ui4.notif.beforeTitle', { prayer, minutes: item.minutes })
     : item.kind === 'followup' ? translate('notif.followTitle', { prayer })
-      : translate('notif.title', { prayer });
+      : item.kind === 'recap' ? translate('ui9.recap.title')
+        : translate('notif.title', { prayer });
+  const missing = item.missing || [];
   // The pre-adhan reminder carries a verse; the same one opens on the in-app reminder card.
   const card = item.kind === 'before' ? ayatFor(checkinId(item.date, item.prayer)) : null;
   const body = card ? `${ayatText(card, getLanguage())} (${ayatRef(card, getLanguage())})`
     : item.kind === 'followup' ? translate('notif.followBody')
-      : translate('notif.body');
+      : item.kind === 'recap' ? missing.length >= 5 ? translate('ui9.recap.none')
+        : translate('ui9.recap.body', { prayers: missing.map(name => translate(`prayer.${name}` as any)).join(', ') })
+        : translate('notif.body');
   const iosSound = silent || sound === 'silent' ? false : sound === 'system' ? true : NOTIF_TONES[sound as keyof typeof NOTIF_TONES].file;
   const query = `date=${item.date}&prayer=${encodeURIComponent(item.prayer)}`;
   return {
     title, body, sound: iosSound as any,
-    data: { type: 'prayer', prayer: item.prayer, date: item.date, kind: item.kind, deeplink: item.kind === 'followup' ? undefined : `reminder?${query}`, rakaat: `rakaat?${query}` },
+    // "Prayed X yet?" and the evening recap open Beranda, where today's prayers are logged.
+    data: { type: 'prayer', prayer: item.prayer, date: item.date, kind: item.kind, deeplink: item.kind === 'followup' || item.kind === 'recap' ? 'today' : `reminder?${query}`, rakaat: `rakaat?${query}` },
     ...(item.kind === 'adhan' ? { categoryIdentifier: ADHAN_CATEGORY } : {}),
   };
 }
 
 export function PrayerNotifications() {
-  const { settings, blockerSchedule, prayers, notify, notificationPermission, progress, day } = useApp();
+  const { settings, blockerSchedule, prayers, notify, notificationPermission, progress, day, uzur } = useApp();
   const notifyRef = useRef(notify);
   useEffect(() => { notifyRef.current = notify; });
   const prefs = {
@@ -83,6 +89,8 @@ export function PrayerNotifications() {
     followup: Number(settings?.notif_followup ?? 20),
     // A lapsed Pro user (or an unknown value) falls back to the free tone.
     sound: effectiveTone((settings?.notif_sound || 'soft') as NotifSound, hasPro(settings)),
+    // The evening recap of unlogged prayers: for people who log prayers, and not while haid or nifas excuses them.
+    recap: settings?.notif_recap !== false && logsPrayers(progress.data?.recent) && uzur?.mode !== 'haid' && uzur?.mode !== 'nifas',
   };
   const timezone = prayers.data?.timezone || settings?.timezone || 'Asia/Jakarta';
   // Today's logged prayers: no follow-up for those.
@@ -100,7 +108,7 @@ export function PrayerNotifications() {
       if (!permission.granted) { await cancelPrayerNotifications(); return; }
       const plan = planPrayerReminders(blockerSchedule, {
         now: Date.now(), timezone, prayers: prefs.prayers, before: prefs.before, followup: prefs.followup,
-        completedToday: { date: day, prayers: done },
+        completedToday: { date: day, prayers: done }, recap: prefs.recap,
       });
       if (cancelled) return;
       // "Count rakaat" button on the adhan alert (opens the app; the Pro gate lives there).

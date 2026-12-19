@@ -100,6 +100,7 @@ export function NotificationPrefsSheet() {
   const [prayers, setPrayers] = useState<string[]>(Array.isArray(settings?.notif_prayers) ? settings.notif_prayers : [...ALL_PRAYERS]);
   const [before, setBefore] = useState<number>(Number(settings?.notif_before ?? 5));
   const [followup, setFollowup] = useState<number>(Number(settings?.notif_followup ?? 20));
+  const [recap, setRecap] = useState<boolean>(settings?.notif_recap !== false);
   // A Pro tone kept after Pro ended shows (and saves) as the tone that really plays.
   const [sound, setSound] = useState<NotifSound>(effectiveTone((settings?.notif_sound as NotifSound) || 'soft', pro));
   const [uiSounds, setUiSounds] = useState<boolean>(settings?.ui_sounds !== false);
@@ -107,7 +108,7 @@ export function NotificationPrefsSheet() {
   const togglePrayer = (name: string) => { playSfx('tap'); setPrayers(list => list.includes(name) ? list.filter(p => p !== name) : ALL_PRAYERS.filter(p => p === name || list.includes(p))); };
   const save = async () => {
     setSaving(true);
-    const ok = await updateSettings({ notif_prayers: prayers, notif_before: before, notif_followup: followup, notif_sound: effectiveTone(sound, pro), ui_sounds: uiSounds });
+    const ok = await updateSettings({ notif_prayers: prayers, notif_before: before, notif_followup: followup, notif_recap: recap, notif_sound: effectiveTone(sound, pro), ui_sounds: uiSounds });
     setSaving(false);
     if (ok) { notify(t('notifp.saved')); setModal(null); }
   };
@@ -134,6 +135,11 @@ export function NotificationPrefsSheet() {
     <Animated.View entering={ENTER(3)} style={{ gap: 8 }}>
       <View><T weight="800" size={15}>{t('notifp.followup')}</T><T size={11} muted>{t('notifp.followupSub')}</T></View>
       <Chips testID="notifp-followup" values={[0, 15, 30, 60]} value={followup} label={minutes} onChange={setFollowup} />
+    </Animated.View>
+
+    <Animated.View entering={ENTER(3)} style={s.switchRow}>
+      <View style={{ flex: 1 }}><T weight="800" size={14}>{t('ui9.recapPref.title')}</T><T size={11} muted>{t('ui9.recapPref.sub')}</T></View>
+      <Toggle testID="notifp-recap" value={recap} onValueChange={setRecap} />
     </Animated.View>
 
     <Animated.View entering={ENTER(4)} style={{ gap: 8 }}>
