@@ -6,7 +6,7 @@ import { whenLaunchPart } from './launch-signal';
 import { api, cacheOfflineResponse, dayInZone, onUnauthorized, readCachedResponse, setOfflineUser, setToken, TOKEN_KEY } from './api';
 import { signInWithGoogle, signOutGoogle } from './auth/firebase';
 import { applyLocalCheckin, applyPendingCheckins, cacheProgress, cacheProgressSummary, enqueueCheckin, loadCachedProgress, loadCachedProgressSummary, readPendingCheckins, syncPendingCheckins, type PendingCheckin, type PrayerName, type DelayReason, type PrayerStatus } from './checkin-offline';
-import { applyPendingAlarmMutations, applyPendingSettingsMutation, enqueueOfflineMutation, readOfflineMutations, syncOfflineMutations } from './offline-mutations';
+import { applyPendingAlarmMutations, applyPendingSettingsMutation, clearOfflineMutations, enqueueOfflineMutation, readOfflineMutations, syncOfflineMutations } from './offline-mutations';
 import { storage } from './utils/storage';
 import { setColorScheme } from './theme';
 import { loadBackdropChoice, setBackdropAllowed, setBackdropGender } from './backdrop-pref';
@@ -21,7 +21,7 @@ import { clearPendingPurchases, useBilling } from './billing';
 import { cancelAlarmNotifications, deviceTimezone } from './alarms';
 import { cancelSunnahNotifications } from './sunnah-notifications';
 import { cancelSedekahReminder } from './sedekah';
-import { getCustomAlarmAudioForAlarm, removeCustomAlarmAudio } from './custom-alarm-audio';
+import { deleteAllCustomAlarmAudio, getCustomAlarmAudioForAlarm, removeCustomAlarmAudio } from './custom-alarm-audio';
 import { DEFAULT_ALARM_TONE, getAlarmTone } from './alarm-tones';
 import { PRAYER_TUTORIAL_MODAL } from './prayer-checkin-tutorial';
 import { calcQuery, resolvePrayerCalc } from './prayer-method';
@@ -362,6 +362,19 @@ function AppCore({ children }: { children: React.ReactNode }) {
     setToken(''); setUser(null); setSettings(null); setNotificationPermission('undetermined'); setBlockerSchedule([]); setPendingCheckins([]); setCheckinSyncState('idle'); settingsRef.current = null;
     setModal(null); resetNav(); setColorScheme('light'); setBackdropAllowed(false); setLanguage(deviceLanguage()); queryClient.clear();
   };
+  /**
+   * Deletes the Azam account on the server (everything tied to it) and then everything of it on this phone.
+   * Throws when the server could not delete it, so the dialog can say so and nothing local is lost yet.
+   */
+  const deleteAccount = async () => {
+    const departingUser = user?.user_id;
+    if (!departingUser) return;
+    await api('/account', undefined, 'DELETE', 30000, { fresh: true });
+    await deleteAllCustomAlarmAudio(departingUser).catch(() => {});
+    await clearOfflineMutations(departingUser).catch(() => {});
+    await storage.removeItem(`alarms-cache:${departingUser}`).catch(() => false);
+    await logout();
+  };
   // The day from the minute clock (src/clock.ts): this provider re-renders when the date changes, not every minute.
   const day = useMinuteValue(now => dayInZone(settings?.timezone, now));
   const [month, setMonth] = useState(day.slice(0, 7));
@@ -685,7 +698,7 @@ function AppCore({ children }: { children: React.ReactNode }) {
   const proActiveNow = useMinuteValue(now => hasPro({ pro_entitlement: proAccess.entitlement }, now.getTime()));
   const visibleSettings = useMemo(() => settings ? { ...settings, pro_entitlement: proAccess.entitlement, pro_preview: proActiveNow } : null,
     [settings, proAccess.entitlement, proActiveNow]);
-  return <Context.Provider value={{ user, setUser, loading, authError, guest, google, linkGoogle, logout, settings: visibleSettings,
+  return <Context.Provider value={{ user, setUser, loading, authError, guest, google, linkGoogle, logout, deleteAccount, settings: visibleSettings,
     proAccess: proAccess.entitlement, proAccessLoaded: proAccess.loaded, refreshProStatus: proAccess.refresh, billing,
     updateSettings, updateReadingProgress, syncOffline, pendingCheckins, checkinSyncState, notificationPermission, refreshNotificationPermission, go, goBack, read, introDone, showIntro, setShowIntro, finishIntro,
     toast, notify, setModal, checkinTutorialRequest, setCheckinTutorialRequest, requestCheckinTutorial,

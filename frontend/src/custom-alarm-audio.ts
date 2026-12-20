@@ -149,3 +149,11 @@ export async function removeCustomAlarmAudio(userId: string, alarmId: string) {
     await deleteLocalAudioFile(typeof legacyUri === 'string' ? legacyUri : null);
   }
 }
+
+/** Account deletion: every recording of this user on the phone, and the lists that point to them. */
+export async function deleteAllCustomAlarmAudio(userId: string) {
+  const library = await readLibrary(userId);
+  await Promise.all(library.map(item => deleteLocalAudioFile(item.uri)));
+  if (documentDirectory) await deleteAsync(`${documentDirectory}alarm-audio/${encodeURIComponent(userId)}/`, { idempotent: true }).catch(() => {});
+  await Promise.all([storage.removeItem(libraryKey(userId)), storage.removeItem(assignmentKey(userId)), storage.removeItem(legacyKey(userId))]);
+}

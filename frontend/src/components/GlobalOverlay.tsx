@@ -57,6 +57,29 @@ function AlarmDeleteConfirm() {
   </View>;
 }
 
+/** Play policy: an account can be deleted from inside the app. Server first; local data only after it succeeded. */
+function DeleteAccountConfirm() {
+  const { deleteAccount, setModal } = useApp();
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const s = useStyles();
+  const confirm = async () => {
+    if (busy) return;
+    setBusy(true); setFailed(false);
+    try { await deleteAccount(); }
+    catch { setFailed(true); setBusy(false); }
+  };
+  return <View style={s.body} testID="delete-account-confirmation">
+    <View style={s.verseIcon}><Art name="trash-outline" size={49} /></View>
+    <T muted size={14}>{t('ui9.account.deleteBody')}</T>
+    <T muted size={13}>{t('ui9.account.deletePlay')}</T>
+    {failed && <T size={13} weight="700" testID="delete-account-error">{t('ui9.account.deleteFailed')}</T>}
+    <Button testID="delete-account-confirm-button" title={t('ui9.account.deleteConfirm')} icon="trash-outline" variant="danger" loading={busy} onPress={() => void confirm()} />
+    <Button testID="delete-account-cancel-button" title={t('common.cancel')} variant="secondary" disabled={busy} onPress={() => setModal(null)} />
+  </View>;
+}
+
 function LanguageSheet() {
   const { settings, updateSettings, setModal, notify } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t } = useI18n();
   const current = settings?.language || 'id';
@@ -142,7 +165,7 @@ function SheetBody() {
     {modal.type === 'location' && <LocationSheet />}{modal.type === 'notifications' && <NotificationSheet />}{modal.type === 'alarm-form' && <AlarmFormSheet />}{modal.type === 'fasting' && <FastingSheet />}{modal.type === 'adhan' && <AdhanSheet />}{modal.type === 'prayer-done' && <PrayerDoneSheet />}{modal.type === 'add-app' && <AddAppSheet />}{modal.type === 'blocker-permission' && <BlockerPermissionSheet />}
     {['success', 'share-verse', 'share-progress', 'share-badge'].includes(modal.type) && <ShareComposer />}{modal.type === 'day' && <DaySheet />}{modal.type === 'widget-preview' && <WidgetShowcase />}{modal.type === 'widget-prompt' && <WidgetPrompt />}{modal.type === 'lock-verse' && <LockVerseSheet />}{modal.type === 'pro-welcome' && <ProWelcomeSheet />}{modal.type === 'rakaat-preview' && <RakaatSheet />}
     {modal.type === 'language' && <LanguageSheet />}{modal.type === 'profile' && <ProfileSheet />}
-    {modal.type === 'checkin' && <CheckinSheet />}{modal.type === 'checked' && <CheckinDoneSheet />}{modal.type === 'uzur' && <UzurSheet />}{modal.type === 'prayer-offsets' && <PrayerOffsetSheet />}{modal.type === 'prayer-calc' && <PrayerCalcSheet />}{modal.type === 'notif-prefs' && <NotificationPrefsSheet />}{modal.type === 'blocker-health' && <BlockerHealthSheet />}{modal.type === 'insight-share' && <InsightShareSheet />}{modal.type === 'circle' && <CircleSheet />}{modal.type === 'link-google' && <LinkGoogleSheet />}{modal.type === 'confirm-alarm-delete' && <AlarmDeleteConfirm />}{modal.type === 'sedekah-thanks' && <SedekahThanksSheet />}
+    {modal.type === 'checkin' && <CheckinSheet />}{modal.type === 'checked' && <CheckinDoneSheet />}{modal.type === 'uzur' && <UzurSheet />}{modal.type === 'prayer-offsets' && <PrayerOffsetSheet />}{modal.type === 'prayer-calc' && <PrayerCalcSheet />}{modal.type === 'notif-prefs' && <NotificationPrefsSheet />}{modal.type === 'blocker-health' && <BlockerHealthSheet />}{modal.type === 'insight-share' && <InsightShareSheet />}{modal.type === 'circle' && <CircleSheet />}{modal.type === 'link-google' && <LinkGoogleSheet />}{modal.type === 'confirm-alarm-delete' && <AlarmDeleteConfirm />}{modal.type === 'delete-account' && <DeleteAccountConfirm />}{modal.type === 'sedekah-thanks' && <SedekahThanksSheet />}
     {modal.type === 'info' && <View style={s.body}><View style={s.verseIcon}><Art name="information-circle-outline" size={49} /></View><T muted size={15}>{modal.message}</T>{modal.action && <Button testID="info-action-button" title={modal.actionTitle} icon="open-outline" variant="secondary" onPress={() => { setModal(null); modal.action(); }} />}<Button testID="info-dismiss-button" title={t('common.ok')} onPress={() => setModal(null)} /></View>}
     {modal.type === 'logout' && <View style={s.body}><T muted>{t('ui3.overlay.logoutBody')}</T><Button testID="logout-confirm-button" title={t('ui3.overlay.logoutConfirm')} variant="danger" onPress={logout} /><Button testID="logout-cancel-button" title={t('ui3.overlay.logoutStay')} variant="secondary" onPress={() => setModal(null)} /></View>}
   </>;

@@ -151,3 +151,8 @@ export async function syncOfflineMutations(userId: string): Promise<SyncResult> 
   syncLocks.set(userId, promise);
   return promise;
 }
+
+/** Account deletion: drop changes still waiting to be sent for this user. */
+export function clearOfflineMutations(userId: string) {
+  return withQueueLock(userId, () => storage.removeItem(queueKey(userId)));
+}

@@ -16,6 +16,7 @@ import { METHOD_LABEL, type ResolvedCalc } from '@/src/prayer-method';
 import { hasPro, trialInfo } from '@/src/pro';
 import { selectBillingOffer } from '@/src/billing';
 import { metaEnabled } from '@/src/meta-events';
+import { PRIVACY_POLICY_URL } from '@/src/legal';
 import { billingText } from '@/src/billingText';
 import { TrialTimeline } from '@/src/components/GrowthCards';
 import { prayerTutorialText } from '@/src/prayerTutorialText';
@@ -284,11 +285,12 @@ export function Settings() {
       <SettingRow testID="settings-guide-button" icon="play-circle-outline" title={t('settings.guide')} onPress={() => setShowIntro(true)} />
       <SettingRow testID="settings-checkin-guide-button" icon="hand-left-outline" title={guideText.replay}
         value={guideText.replayHint} onPress={requestCheckinTutorial} />
-      <SettingRow testID="settings-privacy-button" icon="privacy" title={t('settings.privacy')} onPress={() => setModal({ type: 'info', title: t('ui2.settings.privacyTitle'), message: metaEnabled ? `${t('ui2.settings.privacyMsg')}\n\n${t('ui9.privacy.meta')}` : t('ui2.settings.privacyMsg') })} />
+      <SettingRow testID="settings-privacy-button" icon="privacy" title={t('settings.privacy')} onPress={() => setModal({ type: 'info', title: t('ui2.settings.privacyTitle'), message: metaEnabled ? `${t('ui2.settings.privacyMsg')}\n\n${t('ui9.privacy.meta')}` : t('ui2.settings.privacyMsg'), actionTitle: t('ui9.privacy.full'), action: () => void Linking.openURL(PRIVACY_POLICY_URL) })} />
       <SettingRow testID="settings-credits-button" icon="information-circle" title={t('ui9.credit.title')} onPress={() => setModal({ type: 'info', title: t('ui9.credit.title'), message: t('ui9.credit.msg') })} />
       <SettingRow testID="settings-version-button" icon="information-circle-outline" title={t('settings.version')} value={t('settings.versionSub')} onPress={() => setModal({ type: 'info', title: t('ui2.settings.versionTitle'), message: t('ui2.settings.versionMsg') })} />
     </Card></View>
     <Button testID="settings-logout-button" title={t('settings.logout')} variant="secondary" icon="log-out-outline" onPress={() => setModal({ type: 'logout' })} />
+    <Button testID="settings-delete-account-button" title={t('ui9.account.delete')} variant="secondary" size="sm" icon="trash-outline" onPress={() => setModal({ type: 'delete-account', title: t('ui9.account.deleteTitle') })} />
     <T style={{ textAlign: 'center' }} size={10} muted>{t('settings.footer')}</T>
   </Page>;
 }

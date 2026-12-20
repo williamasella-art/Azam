@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import logging
 import os
+import re
 import secrets
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
@@ -25,7 +26,7 @@ from pydantic import BaseModel, Field, model_validator
 
 logger = logging.getLogger('azam')
 
-from firebase_auth import FirebaseAuthError, verify_google_id_token
+from firebase_auth import FirebaseAuthError, delete_firebase_user, verify_google_id_token
 from billing import BillingService, ProEntitlement, authenticate_google_job, dev_tools_enabled, iso, utcnow
 
 load_dotenv(Path(__file__).parent / '.env')
@@ -392,6 +393,50 @@ async def me(user=Depends(current_user)):
 @router.post('/auth/logout', response_model=Data)
 async def logout(user=Depends(current_user), authorization: str = Header()):
     await db.sessions.delete_one({'session_token': authorization[7:]})
+    return Data(data={'ok': True})
+
+
+# Collections holding a user's own data, keyed by `user_id`. Deleted with the account.
+USER_COLLECTIONS = ('settings', 'logs', 'uzur', 'sunnah_logs', 'alarms', 'quran_bookmarks', 'streak_repairs',
+                    'photos', 'sedekah_donations', 'sessions')
+
+
+async def delete_user_data(user_id: str) -> dict:
+    """Erase an Azam account and everything tied to it (Play policy: in-app account deletion).
+
+    Kept on purpose: Google Play subscription records (encrypted purchase token and its state). They hold no
+    profile or prayer data, and keeping them lets a subscription that is still running in Google Play be
+    restored to a new Azam account (verify() hands it over because its owner no longer exists).
+    """
+    user = await db.users.find_one({'user_id': user_id}, {'_id': 0}) or {}
+    removed = {}
+    for name in USER_COLLECTIONS:
+        result = await db[name].delete_many({'user_id': user_id})
+        removed[name] = result.deleted_count
+    removed['sunnah_nudges'] = (await db.sunnah_nudges.delete_many({'_id': {'$regex': f'^{re.escape(user_id)}:'}})).deleted_count
+    removed['circle_nudges'] = (await db.circle_nudges.delete_many({'$or': [{'from': user_id}, {'to': user_id}]})).deleted_count
+    left = 0
+    async for circle in db.circles.find({'members': user_id}, {'_id': 0, 'id': 1, 'owner': 1, 'members': 1}):
+        rest = [member for member in circle['members'] if member != user_id]
+        if rest:
+            await db.circles.update_one({'id': circle['id']}, {'$pull': {'members': user_id},
+                                                                '$set': {'owner': circle['owner'] if circle['owner'] != user_id else rest[0]}})
+        else:
+            await db.circles.delete_one({'id': circle['id']})
+            await db.circle_nudges.delete_many({'circle': circle['id']})
+        left += 1
+    removed['circles_left'] = left
+    removed['users'] = (await db.users.delete_one({'user_id': user_id})).deleted_count
+    if user.get('firebase_uid'):
+        removed['firebase'] = await run_in_threadpool(delete_firebase_user, user['firebase_uid'])
+    return removed
+
+
+@router.delete('/account', response_model=Data)
+async def delete_account(user=Depends(current_user)):
+    removed = await delete_user_data(user['user_id'])
+    if removed.get('firebase') is False:
+        logger.warning('Account deleted but its Firebase sign-in record could not be removed (check the runtime identity).')
     return Data(data={'ok': True})
 
 

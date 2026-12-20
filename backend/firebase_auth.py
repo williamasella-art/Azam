@@ -79,3 +79,23 @@ def verify_google_id_token(id_token: str) -> dict[str, Any]:
         raise FirebaseAuthError('Akun Google belum dapat diverifikasi.')
 
     return {'uid': uid, 'email': email, 'name': name or 'Sahabat Azam'}
+
+
+def delete_firebase_user(uid: str) -> bool:
+    """Best effort: remove the Google sign-in record of a deleted Azam account from Firebase Auth.
+
+    Returns False instead of raising when the server cannot reach Firebase (no credentials, or the
+    runtime identity lacks Firebase Auth admin rights); the account's Azam data is deleted either way.
+    """
+
+    if not uid:
+        return False
+    try:
+        from firebase_admin import auth
+
+        auth.delete_user(uid, app=_firebase_app())
+        return True
+    except Exception as exc:
+        if type(exc).__name__ == 'UserNotFoundError':
+            return True
+        return False

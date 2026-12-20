@@ -6,8 +6,10 @@ import { storage } from './utils/storage';
 /**
  * Meta (Facebook) app events, so ads can be measured against real subscribers.
  *
- * Only two standard events are ever sent, StartTrial and Subscribe, and only after our server has
- * verified the Google Play purchase. Nothing about prayers or any other use of the app is sent.
+ * This file sends two standard events, StartTrial and Subscribe, only after our server has verified the
+ * Google Play purchase. The SDK itself also logs installs and app opens with the advertising ID
+ * (autoLogAppEvents, see app.config.ts); Settings → Privacy says so. Nothing about prayers, location or
+ * any other use of the app is ever sent.
  * Android builds made with a Meta App ID (META_APP_ID + META_CLIENT_TOKEN, see app.config.ts) only;
  * everywhere else every function here does nothing.
  *
