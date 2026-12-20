@@ -236,3 +236,20 @@ test('welcome gift buys only the gift offer, never a silent full-price fallback'
   assert.equal(billing.selectBillingOffer([annual, { ...giftOffer, introPriceMicros: 0 }], 'annual', false, true), null);
   assert.equal(billing.selectBillingOffer([annual, giftOffer], 'annual', false), annual);
 });
+
+test('Pro price texts speak to users, not developers', () => {
+  const { billingText } = loadTs('src/billingText.ts');
+  for (const lang of ['id', 'en', 'ms', 'ar']) {
+    const tx = billingText(lang);
+    for (const key of ['platform', 'unavailable', 'setup']) {
+      assert.ok(tx[key], `${lang}.${key}`);
+      assert.doesNotMatch(tx[key], /APK|Expo Go|checkout|[Kk]onfigurasi|configuration|konfigurasi|إعداد/, `${lang}.${key}: ${tx[key]}`);
+    }
+  }
+  // Without a Play price each plan still names its own billing period (the yearly row never says "per month").
+  assert.match(readFileSync(path.join(root, 'src/screens/Settings.tsx'), 'utf8'), /perMonth \? t\('ui9\.pro\.perMonth', \{ p: perMonth \}\) : value === 'annual' \? tx\.annual : value === 'semiannual' \? tx\.semiannual : tx\.monthly/);
+  // Test tools (Pro switch, offer preview with sample prices) render only in builds made with EXPO_PUBLIC_DEV_TOOLS=1.
+  const dev = readFileSync(path.join(root, 'src/components/DevTools.tsx'), 'utf8');
+  assert.match(dev, /export const devToolsEnabled = process\.env\.EXPO_PUBLIC_DEV_TOOLS === '1';/);
+  assert.match(dev, /export function DevProToggle\(\) \{[\s\S]*?if \(!devToolsEnabled\) return null;/);
+});

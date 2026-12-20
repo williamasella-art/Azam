@@ -27,7 +27,12 @@ test('Home has no full-rate loop: its birds are throttled and stop when unseen; 
   const flock = sky.slice(sky.indexOf('export const FLOCK_GAP_MS'), sky.indexOf('/** Flame for streak counters.'));
   assert.match(flock, /export const FLOCK_GAP_MS = 40;/);
   assert.doesNotMatch(flock, /withRepeat|withTiming/);
-  assert.match(flock, /const run = loops && onScreen && !sheet && appActive;/);
+  assert.match(flock, /const run = loops && onScreen && !sheet && appActive && !rest;/);
+  // Scrolled past the hero, or while scrolling: the birds rest instead of repainting the screen.
+  assert.match(home, /setHeroAway\(heroSize\.h > 0 && y > heroSize\.h\); noteHomeScroll\(\);/);
+  assert.match(sky, /const next = heroAway \|\| homeScrolling;/);
+  assert.match(sky, /export const HOME_SCROLL_REST_MS = 250;/);
+  assert.match(sky, /export function setHeroAway\(away: boolean\) \{ heroAway = away; updateRest\(\); \}/);
   assert.match(flock, /if \(flockFlying\(t\) \|\| flockFlying\(before\)\) clock\.set\(t\);/);
   // Entrance: one UI-thread clock, done within the check-in guide's 650 ms wait.
   assert.match(home, /const RISE_MS = 320; const RISE_STEP = 50; const RISE_ALL = RISE_MS \+ 4 \* RISE_STEP;/);

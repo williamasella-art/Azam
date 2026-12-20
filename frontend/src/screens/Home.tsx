@@ -8,7 +8,7 @@ import { MissedYesterdayCard } from '@/src/components/MissedPrayersCard';
 import { SedekahHomeCard } from '@/src/components/SedekahCard';
 import { SEDEKAH_ENABLED } from '@/src/sedekah';
 import { PrayerHeroBackground } from '@/src/components/PrayerHeroBackground';
-import { HeroFlock, SkyLife } from '@/src/components/SkyLife';
+import { HeroFlock, noteHomeScroll, setHeroAway, SkyLife } from '@/src/components/SkyLife';
 import { useApp } from '@/src/AppContext';
 import { hasPro } from '@/src/pro';
 import { makeStyles, useTheme } from '@/src/theme';
@@ -49,6 +49,8 @@ export function Home({ tutorialReady = true }: { tutorialReady?: boolean }) {
   const prayerRow = useRef<View>(null);
   const scroll = useRef<ScrollView>(null);
   const scrollOffset = useRef(0);
+  // A new Beranda starts at the top: its birds fly again (setHeroAway follows the scroll from there).
+  useEffect(() => () => setHeroAway(false), []);
   const tutorialSchedule = useMemo<TutorialPrayer[]>(() => (prayers.data?.prayers || [])
     .map((p: TutorialPrayer) => ({ name: p.name, time: p.time })), [prayers.data?.prayers]);
   const offer = useProOffer();
@@ -130,7 +132,11 @@ export function Home({ tutorialReady = true }: { tutorialReady?: boolean }) {
       <Tap testID="home-settings-button" style={s.round} onPress={() => go('settings')} accessibilityLabel={t('common.settings')}><Art name="settings" size={28} /></Tap>
     </Animated.View>
     <ScrollView ref={scroll} showsVerticalScrollIndicator={false} contentContainerStyle={s.content}
-      onScroll={event => { scrollOffset.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={32}>
+      onScroll={event => {
+        const y = event.nativeEvent.contentOffset.y; scrollOffset.current = y;
+        // The hero is the first block (top 0): past its height its birds cannot be seen.
+        setHeroAway(heroSize.h > 0 && y > heroSize.h); noteHomeScroll();
+      }} scrollEventThrottle={32}>
       <View style={s.contentInner}>
         <Animated.View style={[s.hero, rise1]} testID="next-prayer-card"
           onLayout={e => setHeroSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>

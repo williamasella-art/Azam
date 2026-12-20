@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useEffect, useState } from 'react';
+import React, { memo, useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useDecorLoops } from '@/src/lite';
 import { AppState, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
@@ -98,10 +98,34 @@ function useAppActive() {
   }, []);
   return active;
 }
+/**
+ * The flock rests (birds hold still) while Beranda is scrolled past the hero, or while it is being scrolled.
+ * Unseen, the birds still repainted the whole window 25 times a second (~0.3 s of drawing per second on the
+ * Xiaomi 11T); during a swipe they doubled to tripled the late frames (measured 2–10% vs ~1%).
+ */
+export const HOME_SCROLL_REST_MS = 250;
+let heroAway = false; let homeScrolling = false; let flockResting = false;
+let scrollTimer: ReturnType<typeof setTimeout> | null = null;
+const restListeners = new Set<() => void>();
+function updateRest() {
+  const next = heroAway || homeScrolling;
+  if (next !== flockResting) { flockResting = next; restListeners.forEach(listener => listener()); }
+}
+export function setHeroAway(away: boolean) { heroAway = away; updateRest(); }
+/** Called on each Beranda scroll event; the flock flies again once the scroll has been still for HOME_SCROLL_REST_MS. */
+export function noteHomeScroll() {
+  homeScrolling = true; updateRest();
+  if (scrollTimer) clearTimeout(scrollTimer);
+  scrollTimer = setTimeout(() => { scrollTimer = null; homeScrolling = false; updateRest(); }, HOME_SCROLL_REST_MS);
+}
+const subscribeRest = (listener: () => void) => { restListeners.add(listener); return () => { restListeners.delete(listener); }; };
+const readRest = () => flockResting;
+
 /** The home hero's birds (see FLOCK_GAP_MS). `onScreen`: Beranda is the tab on screen. */
 export const HeroFlock = memo(function HeroFlock({ width, height, onScreen }: { width: number; height: number; onScreen: boolean }) {
   const loops = useDecorLoops(); const sheet = useModal(); const appActive = useAppActive();
-  const run = loops && onScreen && !sheet && appActive;
+  const rest = useSyncExternalStore(subscribeRest, readRest, readRest);
+  const run = loops && onScreen && !sheet && appActive && !rest;
   // Flight time counts only while running, so a paused flock carries on where it stopped.
   const clock = useSharedValue(0); const elapsed = useSharedValue(0); const last = useSharedValue(-1); const posed = useSharedValue(-1e9);
   const step = useCallback((frame: FrameInfo) => {

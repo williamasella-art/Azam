@@ -356,7 +356,7 @@ export function Pro() {
           <View style={s.planHead}><T size={15} weight="800">{t(value === 'annual' ? 'pro.yearly' : value === 'semiannual' ? 'ui9.pro.semi' : 'pro.monthly')}</T>
             {value === 'annual' && <View style={s.bestTag}><T size={9} weight="800" color={colors.goldInk}>{t('pro.best')}</T></View>}
             {proAccess.plan === value && pro && <Badge text={t('common.active')} gold />}</View>
-          <T size={11} muted numberOfLines={1}>{perMonth ? t('ui9.pro.perMonth', { p: perMonth }) : tx.monthly}{save > 0 ? ` · ${t('ui9.pro.save', { n: save })}` : ''}</T>
+          <T size={11} muted numberOfLines={1}>{perMonth ? t('ui9.pro.perMonth', { p: perMonth }) : value === 'annual' ? tx.annual : value === 'semiannual' ? tx.semiannual : tx.monthly}{save > 0 ? ` · ${t('ui9.pro.save', { n: save })}` : ''}</T>
         </View>
         <View style={{ alignItems: 'flex-end' }}><T size={17} weight="800" numberOfLines={1}>{base?.price || (productsLoading ? '…' : '—')}</T>
           <T size={10} muted>{value === 'annual' ? t('trial.perYear') : value === 'semiannual' ? t('ui9.pro.per6') : t('trial.perMonth')}</T></View>
