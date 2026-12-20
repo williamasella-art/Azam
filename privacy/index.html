@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kebijakan Privasi Azam</title>
+<meta name="description" content="Kebijakan privasi aplikasi Azam: data apa yang dipakai, untuk apa, dikirim ke mana, dan cara menghapus akun.">
+<link rel="icon" href="../favicon.png">
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <img src="../assets/icon.png" alt="">
+    <div>
+      <h1>Kebijakan Privasi Azam</h1>
+      <p>Pengingat salat &amp; pemblokir aplikasi · Berlaku sejak 21 Desember 2026</p>
+    </div>
+  </div>
+  <div class="wrap lang"><a href="#id">Bahasa Indonesia</a><a href="#en">English</a><a href="../hapus-akun/">Hapus akun &amp; data</a></div>
+</header>
+<main class="wrap">
+
+<section class="card" id="id">
+  <h2>Ringkasan</h2>
+  <p>Azam ("kami") dibuat oleh AzamPrayerDev. Kebijakan ini menjelaskan data apa yang dipakai aplikasi Azam untuk Android, untuk apa, dan ke mana data itu dikirim. Kami tidak menjual data Anda dan tidak menampilkan iklan di dalam aplikasi.</p>
+  <table>
+    <tr><th>Data</th><th>Untuk apa</th><th>Ke mana</th></tr>
+    <tr><td>Akun (tamu, atau nama &amp; email Google)</td><td>Menyimpan dan memulihkan data Anda</td><td>Server Azam, Google Firebase</td></tr>
+    <tr><td>Catatan salat, sunnah, mode uzur</td><td>Riwayat, streak, statistik</td><td>Server Azam</td></tr>
+    <tr><td>Lokasi (kota &amp; koordinat)</td><td>Jadwal salat dan arah kiblat</td><td>Server Azam, AlAdhan (dibulatkan)</td></tr>
+    <tr><td>Aplikasi yang Anda pilih untuk dijeda</td><td>Pemblokir saat azan</td><td>HP Anda, pengaturan di server Azam</td></tr>
+    <tr><td>Rekaman suara dzikir</td><td>Alarm</td><td>Hanya di HP Anda</td></tr>
+    <tr><td>Status langganan Pro</td><td>Membuka fitur Pro</td><td>Google Play, server Azam</td></tr>
+    <tr><td>ID iklan &amp; peristiwa pemasangan/langganan</td><td>Mengukur iklan Azam sendiri</td><td>Meta (hanya versi yang memakai Meta SDK)</td></tr>
+  </table>
+
+  <h2>1. Data yang kami pakai</h2>
+  <h3>Akun</h3>
+  <p>Anda bisa memakai Azam sebagai <strong>tamu</strong> (server membuat ID acak dan nama "Sahabat Azam") atau masuk dengan <strong>Google</strong>. Untuk akun Google, kami menerima nama, alamat email, dan ID akun dari Google Firebase Authentication. Foto profil hanya disimpan bila Anda mengunggahnya sendiri (khusus akun Google), dan hanya bisa dilihat oleh akun Anda.</p>
+  <h3>Catatan ibadah</h3>
+  <p>Kami menyimpan catatan salat yang Anda tandai (status dan alasan terlambat bila Anda mengisinya), catatan sunnah, perbaikan streak, alarm, bookmark Al-Qur'an, dan posisi baca. Bila Anda menyalakan <strong>mode uzur</strong> (haid, nifas, safar, atau sakit), kami menyimpan jenis dan tanggalnya agar hari-hari itu tidak memutus streak Anda. Data ini bisa berkaitan dengan kesehatan dan keyakinan agama; kami memakainya hanya untuk fitur Anda dan tidak membagikannya.</p>
+  <h3>Pengaturan</h3>
+  <p>Pengaturan Anda, misalnya bahasa, zona waktu, metode hitung jadwal, jenis kelamin (untuk menampilkan menu uzur), kalimat dzikir alarm, dan pilihan notifikasi, disimpan di server agar tetap ada saat Anda pindah HP.</p>
+  <h3>Lokasi</h3>
+  <p>Azam meminta izin lokasi hanya saat aplikasi terbuka (tidak ada izin lokasi latar belakang). Kota dan koordinat disimpan di server untuk menghitung jadwal salat; sebelum dikirim ke layanan jadwal AlAdhan, koordinat dibulatkan ke 2 desimal (sekitar 1 km). Agar pengingat tetap tepat, tugas latar belakang memperbarui jadwal sekitar setiap 12 jam memakai lokasi yang <em>sudah tersimpan</em>; tugas itu tidak mengambil lokasi baru. Arah kiblat dihitung di HP dengan sensor kompas.</p>
+  <h3>Pemblokir aplikasi (Layanan Aksesibilitas)</h3>
+  <p>Bila Anda menyalakannya, Layanan Aksesibilitas Azam membaca nama aplikasi yang sedang terbuka untuk menampilkan jeda salat pada aplikasi yang Anda pilih. Bila penghitung reels aktif, Azam membaca posisi geser di Instagram, TikTok, YouTube, Facebook, dan Snapchat hanya untuk menghitung jumlah reels. Isi layar tidak disimpan dan tidak dikirim; hitungan dan waktu pemakaian tetap di HP. Daftar aplikasi terpasang dibaca di HP agar Anda bisa memilih; hanya aplikasi yang Anda pilih yang ikut tersimpan di pengaturan akun Anda.</p>
+  <h3>Mikrofon, kamera, dan sensor</h3>
+  <ul>
+    <li><strong>Rekaman dzikir</strong> untuk alarm disimpan hanya di HP Anda dan tidak diunggah.</li>
+    <li><strong>Mematikan alarm dengan mengucap dzikir</strong> memakai layanan pengenalan suara bawaan HP (biasanya dari Google), yang bisa memproses suara secara online sesuai kebijakan penyedianya. Azam hanya menerima teks hasilnya; Azam tidak merekam atau mengunggah suara.</li>
+    <li><strong>Penghitung rakaat</strong> memakai sensor cahaya/kedekatan atau kamera depan sebagai pengukur cahaya. Tidak ada gambar yang disimpan atau dikirim.</li>
+    <li><strong>Foto dari galeri</strong> hanya dibaca saat Anda memilih foto profil.</li>
+  </ul>
+  <h3>Notifikasi</h3>
+  <p>Untuk mengirim pengingat dan pesan Lingkaran, token notifikasi perangkat Anda (Firebase Cloud Messaging) didaftarkan ke penyedia relai notifikasi yang dipakai server Azam.</p>
+  <h3>Lingkaran (Prayer Circle)</h3>
+  <p>Bila Anda bergabung dengan Lingkaran, anggotanya melihat nama depan Anda dan jumlah salat yang Anda catat hari ini. "Colekan" mengirim notifikasi berisi nama depan Anda ke anggota yang Anda colek.</p>
+  <h3>Pembayaran</h3>
+  <p>Langganan Pro diproses sepenuhnya oleh Google Play. Kami menyimpan token pembelian yang dienkripsi, status, paket, dan tanggal berakhir untuk memeriksa akses Pro. Kami tidak menerima data kartu atau metode pembayaran Anda.</p>
+  <h3>Pengukuran iklan (Meta)</h3>
+  <p>Versi Azam yang memasang iklan di Facebook dan Instagram memakai Meta SDK untuk mengukur hasil iklan tersebut. Meta menerima kapan aplikasi dipasang dan dibuka, kapan uji coba atau langganan Pro dimulai (paket dan harga), ID iklan, dan info dasar perangkat (model, versi Android, bahasa). Catatan salat, lokasi, dan pemakaian aplikasi tidak pernah dikirim ke Meta. Anda bisa mereset atau menghapus ID iklan di Pengaturan HP → Google → Iklan. Bagian ini juga tertulis di Azam → Pengaturan → Privasi &amp; sumber data, dan hanya berlaku bila versi Anda memakai Meta SDK.</p>
+  <h3>Konten Al-Qur'an dan audio</h3>
+  <p>Teks, terjemahan, dan audio Al-Qur'an berasal dari EQuran.id dan alquran.cloud. Saat audio diputar, HP Anda mengambil berkas audio langsung dari penyedianya, yang dengan begitu menerima alamat IP Anda seperti saat membuka situs web biasa.</p>
+
+  <h2>2. Pihak yang menerima data</h2>
+  <ul>
+    <li><strong>Server Azam</strong> dan penyedia infrastrukturnya (hosting cloud dan database MongoDB), untuk menyimpan akun dan data Anda.</li>
+    <li><strong>Google</strong>: Firebase Authentication (login Google), Firebase Cloud Messaging (notifikasi), Google Play (pembayaran), dan layanan pengenalan suara HP bila Anda memakainya.</li>
+    <li><strong>AlAdhan</strong> (jadwal salat, menerima koordinat yang dibulatkan) dan <strong>EQuran.id / alquran.cloud</strong> (konten Al-Qur'an).</li>
+    <li><strong>Penyedia relai notifikasi</strong> yang dipakai server Azam.</li>
+    <li><strong>Meta</strong>, hanya pada versi yang memakai Meta SDK, seperti dijelaskan di atas.</li>
+  </ul>
+  <p>Kami tidak menjual data Anda dan tidak membagikannya untuk iklan pihak lain. Kami dapat mengungkapkan data bila diwajibkan oleh hukum.</p>
+
+  <h2>3. Keamanan dan masa simpan</h2>
+  <p>Data dikirim lewat HTTPS. Token pembelian disimpan terenkripsi. Sesi login berakhir sendiri: akun Google setelah 7 hari, akun tamu setelah 90 hari tanpa dipakai. Data akun disimpan selama akun Anda ada, sampai Anda menghapusnya.</p>
+
+  <h2>4. Menghapus akun dan data</h2>
+  <p>Buka <strong>Azam → Pengaturan → Hapus akun &amp; data</strong>. Akun dan semua datanya dihapus dari server saat itu juga: profil, foto, catatan salat, sunnah, mode uzur, alarm, bookmark, pengaturan pemblokir, sesi, dan keanggotaan Lingkaran. Rekaman suara di HP itu ikut dihapus. Yang tetap disimpan hanyalah catatan langganan Google Play (token terenkripsi dan statusnya), agar langganan yang masih berjalan bisa dipulihkan ke akun baru. Langganan di Google Play tidak berhenti sendiri; batalkan di Google Play. Cara lain dan rinciannya ada di halaman <a href="../hapus-akun/">Hapus akun &amp; data</a>.</p>
+
+  <h2>5. Anak-anak</h2>
+  <p>Azam tidak ditujukan khusus untuk anak-anak. Bila Anda orang tua dan mengetahui anak Anda membuat akun tanpa izin, hubungi kami dan kami akan menghapusnya.</p>
+
+  <h2>6. Perubahan</h2>
+  <p>Bila kebijakan ini berubah, kami memperbarui tanggal di atas, dan perubahan penting akan diberitahukan di aplikasi.</p>
+
+  <h2>7. Kontak</h2>
+  <p>Pertanyaan atau permintaan tentang privasi: <a href="mailto:aiclassind@gmail.com?subject=Privasi%20Azam">aiclassind@gmail.com</a></p>
+</section>
+
+<section class="card" id="en" lang="en">
+  <h2>Privacy Policy (English)</h2>
+  <p class="meta">Effective 21 December 2026. If the two versions differ, the Indonesian version above applies.</p>
+  <p>Azam ("we") is made by AzamPrayerDev. This policy explains what data the Azam Android app uses, why, and where it goes. We do not sell your data and the app shows no ads.</p>
+
+  <h3>Account</h3>
+  <p>You can use Azam as a <strong>guest</strong> (the server creates a random ID and the name "Sahabat Azam") or sign in with <strong>Google</strong>. For Google accounts we receive your name, email address and account ID from Google Firebase Authentication. A profile photo is stored only if you upload one (Google accounts only) and is visible only to your account.</p>
+  <h3>Worship records</h3>
+  <p>We store the prayers you log (status and, if you give one, the reason for a delay), sunnah records, streak repairs, alarms, Qur'an bookmarks and reading position. If you turn on <strong>excused-days mode</strong> (menstruation, postpartum, travel or illness), we store its type and dates so those days do not break your streak. This data may relate to health and religious belief; we use it only for your features and do not share it.</p>
+  <h3>Settings</h3>
+  <p>Your settings, such as language, time zone, calculation method, gender (to show the excused-days menu), alarm dhikr phrases and notification choices, are stored on the server so they follow you to a new phone.</p>
+  <h3>Location</h3>
+  <p>Azam asks for location only while the app is open (no background location permission). Your city and coordinates are stored on the server to calculate prayer times; before they are sent to the AlAdhan prayer-time service they are rounded to 2 decimals (about 1 km). To keep reminders accurate, a background task refreshes the schedule about every 12 hours using the location <em>already saved</em>; it never takes a new location. The qibla direction is computed on the phone with the compass sensor.</p>
+  <h3>App blocker (Accessibility Service)</h3>
+  <p>When you turn it on, Azam's Accessibility Service reads the name of the app in front to show a prayer pause on the apps you chose. If the reels counter is on, Azam reads the scroll position in Instagram, TikTok, YouTube, Facebook and Snapchat only to count reels. Screen content is never stored or sent; counts and usage time stay on the phone. The list of installed apps is read on the phone so you can pick from it; only the apps you pick are saved in your account settings.</p>
+  <h3>Microphone, camera and sensors</h3>
+  <ul>
+    <li><strong>Dhikr recordings</strong> for alarms are stored only on your phone and never uploaded.</li>
+    <li><strong>Stopping an alarm by saying a dhikr</strong> uses the phone's built-in speech recognition service (usually Google's), which may process audio online under its provider's policy. Azam receives only the resulting text; it does not record or upload audio.</li>
+    <li><strong>The rakaat counter</strong> uses the light/proximity sensor or the front camera as a light meter. No image is stored or sent.</li>
+    <li><strong>Photos from your gallery</strong> are read only when you choose a profile photo.</li>
+  </ul>
+  <h3>Notifications</h3>
+  <p>To deliver reminders and Circle messages, your device's notification token (Firebase Cloud Messaging) is registered with the notification relay used by the Azam server.</p>
+  <h3>Prayer Circle</h3>
+  <p>If you join a Circle, its members see your first name and how many prayers you logged today. A "nudge" sends a notification with your first name to the member you nudge.</p>
+  <h3>Payments</h3>
+  <p>Pro subscriptions are handled entirely by Google Play. We store the encrypted purchase token, status, plan and expiry date to check Pro access. We never receive your card or payment method details.</p>
+  <h3>Ad measurement (Meta)</h3>
+  <p>Versions of Azam that advertise on Facebook and Instagram use the Meta SDK to measure those ads. Meta receives when the app is installed and opened, when a Pro trial or subscription starts (plan and price), the advertising ID, and basic device info (model, Android version, language). Prayer records, location and app usage are never sent to Meta. You can reset or delete your advertising ID in your phone's Settings → Google → Ads. This is also stated in Azam → Settings → Privacy &amp; data sources, and applies only if your version uses the Meta SDK.</p>
+  <h3>Qur'an content and audio</h3>
+  <p>Qur'an text, translations and audio come from EQuran.id and alquran.cloud. When audio plays, your phone fetches the file directly from its provider, which therefore sees your IP address as with any website.</p>
+
+  <h3>Who receives data</h3>
+  <ul>
+    <li><strong>The Azam server</strong> and its infrastructure providers (cloud hosting and MongoDB database), to store your account and data.</li>
+    <li><strong>Google</strong>: Firebase Authentication (Google sign-in), Firebase Cloud Messaging (notifications), Google Play (payments), and the phone's speech recognition when you use it.</li>
+    <li><strong>AlAdhan</strong> (prayer times, receives rounded coordinates) and <strong>EQuran.id / alquran.cloud</strong> (Qur'an content).</li>
+    <li><strong>The notification relay</strong> used by the Azam server.</li>
+    <li><strong>Meta</strong>, only in versions that use the Meta SDK, as described above.</li>
+  </ul>
+  <p>We do not sell your data or share it for other parties' advertising. We may disclose data where the law requires it.</p>
+
+  <h3>Security and retention</h3>
+  <p>Data travels over HTTPS. Purchase tokens are stored encrypted. Sign-in sessions expire on their own: Google accounts after 7 days, guest accounts after 90 days unused. Account data is kept for as long as your account exists, until you delete it.</p>
+
+  <h3>Deleting your account and data</h3>
+  <p>Open <strong>Azam → Settings → Delete account &amp; data</strong>. The account and all its data are deleted from the server right away: profile, photo, prayer records, sunnah, excused-days mode, alarms, bookmarks, blocker settings, sessions and Circle memberships. Voice recordings on that phone are deleted too. Only the Google Play subscription record (encrypted token and its status) is kept, so a subscription that is still running can be restored to a new account. A Google Play subscription does not stop by itself; cancel it in Google Play. Other ways and details: <a href="../hapus-akun/#en">Delete account &amp; data</a>.</p>
+
+  <h3>Children</h3>
+  <p>Azam is not directed at children. If you are a parent and learn that your child created an account without your consent, contact us and we will delete it.</p>
+
+  <h3>Changes</h3>
+  <p>If this policy changes we update the date above, and important changes are announced in the app.</p>
+
+  <h3>Contact</h3>
+  <p>Privacy questions or requests: <a href="mailto:aiclassind@gmail.com?subject=Azam%20privacy">aiclassind@gmail.com</a></p>
+</section>
+
+</main>
+<footer>© 2026 AzamPrayerDev · <a href="../hapus-akun/">Hapus akun &amp; data</a></footer>
+</body>
+</html>
