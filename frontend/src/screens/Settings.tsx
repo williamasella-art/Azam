@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { ActivityIndicator, AppState, Image, ImageBackground, Linking, Platform, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -149,6 +149,14 @@ function ProfilePhoto() {
 export function Settings() {
   const { user, settings, updateSettings, setModal, go, uzur, prayerCalc, setShowIntro, requestCheckinTutorial, alarms, notify, notificationPermission, refreshNotificationPermission } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t, lang } = useI18n();
   const guideText = prayerTutorialText(lang);
+  // Google Play's reviewers get a code (App content → Login details): five quick taps on Version open its field.
+  const versionTaps = useRef<number[]>([]);
+  const openVersion = () => {
+    const now = Date.now();
+    versionTaps.current = [...versionTaps.current.filter(at => now - at < 4000), now];
+    if (versionTaps.current.length >= 5) { versionTaps.current = []; setModal({ type: 'review-access', title: t('ui9.review.title') }); return; }
+    setModal({ type: 'info', title: t('ui2.settings.versionTitle'), message: t('ui2.settings.versionMsg') });
+  };
   useEffect(() => { void refreshNotificationPermission(); }, [refreshNotificationPermission]);
   const gender = settings.gender === 'wanita' ? t('settings.female') : settings.gender === 'pria' ? t('settings.male') : t('settings.unset');
   const language = LANGUAGES.find(l => l.key === settings.language) || LANGUAGES[0];
@@ -288,7 +296,7 @@ export function Settings() {
         value={guideText.replayHint} onPress={requestCheckinTutorial} />
       <SettingRow testID="settings-privacy-button" icon="privacy" title={t('settings.privacy')} onPress={() => setModal({ type: 'info', title: t('ui2.settings.privacyTitle'), message: metaEnabled ? `${t('ui2.settings.privacyMsg')}\n\n${t('ui9.privacy.meta')}` : t('ui2.settings.privacyMsg'), actionTitle: t('ui9.privacy.full'), action: () => void Linking.openURL(PRIVACY_POLICY_URL) })} />
       <SettingRow testID="settings-credits-button" icon="information-circle" title={t('ui9.credit.title')} onPress={() => setModal({ type: 'info', title: t('ui9.credit.title'), message: t('ui9.credit.msg') })} />
-      <SettingRow testID="settings-version-button" icon="information-circle-outline" title={t('settings.version')} value={t('settings.versionSub')} onPress={() => setModal({ type: 'info', title: t('ui2.settings.versionTitle'), message: t('ui2.settings.versionMsg') })} />
+      <SettingRow testID="settings-version-button" icon="information-circle-outline" title={t('settings.version')} value={t('settings.versionSub')} onPress={openVersion} />
     </Card></View>
     <Button testID="settings-logout-button" title={t('settings.logout')} variant="secondary" icon="log-out-outline" onPress={() => setModal({ type: 'logout' })} />
     <Button testID="settings-delete-account-button" title={t('ui9.account.delete')} variant="secondary" size="sm" icon="trash-outline" onPress={() => setModal({ type: 'delete-account', title: t('ui9.account.deleteTitle') })} />

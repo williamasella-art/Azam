@@ -41,6 +41,12 @@ def proof_audience():
 def dev_tools_enabled():
     # Test-only switches (e.g. granting Pro on a local backend). Never set in production.
     return os.environ.get('AZAM_DEV_TOOLS') == '1'
+
+
+def review_access_code():
+    # Google Play's reviewers cannot buy a subscription. This code lives only in the server's
+    # environment; while it is unset (or after it is removed) no review grant gives access.
+    return (os.environ.get('REVIEW_ACCESS_CODE') or '').strip()
 # Base plans of the azam_pro subscription in Play Console, each with its 3-day trial offer (new customers).
 PLANS = {'monthly': 'trial-monthly-3d', 'semiannual': 'trial-semiannual-3d', 'annual': 'trial-annual-3d'}
 ACCESS_STATES = {'SUBSCRIPTION_STATE_ACTIVE', 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD', 'SUBSCRIPTION_STATE_CANCELED'}
@@ -300,6 +306,10 @@ class BillingService:
         if dev_until and dev_until > now and not result.get('active'):
             result = {**empty_entitlement(now), 'active': True, 'source': 'google_play', 'phase': 'paid', 'plan': 'annual',
                       'expires_at': iso(dev_until), 'auto_renew': False, 'verified_at': iso(now), 'state': 'DEV_TEST_GRANT'}
+        review_until = parse_time(settings.get('review_pro_until')) if review_access_code() else None
+        if review_until and review_until > now and not result.get('active'):
+            result = {**empty_entitlement(now), 'active': True, 'source': 'google_play', 'phase': 'paid', 'plan': 'annual',
+                      'expires_at': iso(review_until), 'auto_renew': False, 'verified_at': iso(now), 'state': 'REVIEW_ACCESS'}
         result['offline_proof'] = sign_entitlement(user['user_id'], result)
         result['billing_enabled'] = enabled()
         # Guests may start the trial too: Google Play itself allows one free trial per Play account.

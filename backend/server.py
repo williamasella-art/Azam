@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field, model_validator
 logger = logging.getLogger('azam')
 
 from firebase_auth import FirebaseAuthError, delete_firebase_user, verify_google_id_token
-from billing import BillingService, ProEntitlement, authenticate_google_job, dev_tools_enabled, iso, utcnow
+from billing import BillingService, ProEntitlement, authenticate_google_job, dev_tools_enabled, iso, review_access_code, utcnow
 
 load_dotenv(Path(__file__).parent / '.env')
 client = AsyncIOMotorClient(os.environ['MONGO_URL'])
@@ -579,6 +579,30 @@ async def dev_pro(body: dict = Body(default_factory=dict), user=Depends(current_
         raise HTTPException(404, 'Not Found')
     until = iso(utcnow() + timedelta(days=30)) if body.get('enabled', True) else None
     await db.settings.update_one({'user_id': user['user_id']}, {'$set': {'dev_pro_until': until}}, upsert=True)
+    return await billing.status(user)
+
+
+REVIEW_ATTEMPTS: dict[str, list[datetime]] = {}
+
+
+@router.post('/review-access', response_model=ProEntitlement)
+async def review_access(body: dict = Body(default_factory=dict), user=Depends(current_user)):
+    """Google Play app review: the server-only REVIEW_ACCESS_CODE unlocks Pro for 30 days. 404 while it is unset."""
+    expected = review_access_code()
+    if not expected:
+        raise HTTPException(404, 'Not Found')
+    now = utcnow()
+    hour_ago = now - timedelta(hours=1)
+    mine = [at for at in REVIEW_ATTEMPTS.get(user['user_id'], []) if at > hour_ago]
+    everyone = [at for at in REVIEW_ATTEMPTS.get('*', []) if at > hour_ago]
+    if len(mine) >= 5 or len(everyone) >= 100:
+        raise HTTPException(429, 'Terlalu banyak percobaan. Coba lagi nanti.')
+    given = str(body.get('code') or '').strip().upper()
+    if not hmac.compare_digest(given.encode(), expected.upper().encode()):
+        REVIEW_ATTEMPTS[user['user_id']] = mine + [now]
+        REVIEW_ATTEMPTS['*'] = everyone + [now]
+        raise HTTPException(403, 'Kode tidak cocok.')
+    await db.settings.update_one({'user_id': user['user_id']}, {'$set': {'review_pro_until': iso(now + timedelta(days=30))}}, upsert=True)
     return await billing.status(user)
 
 

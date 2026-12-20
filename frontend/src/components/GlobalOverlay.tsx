@@ -103,6 +103,22 @@ function ProfileSheet() {
   </View>;
 }
 
+/** Google Play review: a code set only on the server unlocks Pro for 30 days (see /api/review-access). */
+function ReviewAccessSheet() {
+  const { setModal, notify, refreshProStatus } = useApp(); const s = useStyles(); const { t } = useI18n();
+  const [code, setCode] = useState(''); const [saving, setSaving] = useState(false);
+  const submit = async () => {
+    if (!code.trim() || saving) return; setSaving(true);
+    try { await api('/review-access', { code: code.trim() }, 'POST', 15000, { fresh: true }); await refreshProStatus(); setModal(null); notify(t('ui9.review.done')); }
+    catch (e: any) { notify(e?.message || t('ui9.review.failed')); }
+    finally { setSaving(false); }
+  };
+  return <View style={s.body} testID="review-access-sheet"><T muted size={13}>{t('ui9.review.hint')}</T>
+    <TextInput testID="review-access-input" value={code} onChangeText={setCode} maxLength={40} autoCapitalize="characters" autoCorrect={false} style={s.input} placeholder={t('ui9.review.placeholder')} returnKeyType="done" onSubmitEditing={() => void submit()} autoFocus />
+    <Button testID="review-access-submit" title={t('ui9.review.submit')} icon="checkmark" loading={saving} disabled={!code.trim()} onPress={() => void submit()} />
+  </View>;
+}
+
 export function Toast() {
   const { toast, settings } = useApp(); const modal = useModal(); const { screen } = useNav(); const s = useStyles(); const insets = useSafeAreaInsets(); if (!toast) return null;
   const aboveTabs = !modal && settings?.onboarded && ['home', 'qibla', 'quran', 'focus', 'progress'].includes(screen);
@@ -165,7 +181,7 @@ function SheetBody() {
     {modal.type === 'location' && <LocationSheet />}{modal.type === 'notifications' && <NotificationSheet />}{modal.type === 'alarm-form' && <AlarmFormSheet />}{modal.type === 'fasting' && <FastingSheet />}{modal.type === 'adhan' && <AdhanSheet />}{modal.type === 'prayer-done' && <PrayerDoneSheet />}{modal.type === 'add-app' && <AddAppSheet />}{modal.type === 'blocker-permission' && <BlockerPermissionSheet />}
     {['success', 'share-verse', 'share-progress', 'share-badge'].includes(modal.type) && <ShareComposer />}{modal.type === 'day' && <DaySheet />}{modal.type === 'widget-preview' && <WidgetShowcase />}{modal.type === 'widget-prompt' && <WidgetPrompt />}{modal.type === 'lock-verse' && <LockVerseSheet />}{modal.type === 'pro-welcome' && <ProWelcomeSheet />}{modal.type === 'rakaat-preview' && <RakaatSheet />}
     {modal.type === 'language' && <LanguageSheet />}{modal.type === 'profile' && <ProfileSheet />}
-    {modal.type === 'checkin' && <CheckinSheet />}{modal.type === 'checked' && <CheckinDoneSheet />}{modal.type === 'uzur' && <UzurSheet />}{modal.type === 'prayer-offsets' && <PrayerOffsetSheet />}{modal.type === 'prayer-calc' && <PrayerCalcSheet />}{modal.type === 'notif-prefs' && <NotificationPrefsSheet />}{modal.type === 'blocker-health' && <BlockerHealthSheet />}{modal.type === 'insight-share' && <InsightShareSheet />}{modal.type === 'circle' && <CircleSheet />}{modal.type === 'link-google' && <LinkGoogleSheet />}{modal.type === 'confirm-alarm-delete' && <AlarmDeleteConfirm />}{modal.type === 'delete-account' && <DeleteAccountConfirm />}{modal.type === 'sedekah-thanks' && <SedekahThanksSheet />}
+    {modal.type === 'checkin' && <CheckinSheet />}{modal.type === 'checked' && <CheckinDoneSheet />}{modal.type === 'uzur' && <UzurSheet />}{modal.type === 'prayer-offsets' && <PrayerOffsetSheet />}{modal.type === 'prayer-calc' && <PrayerCalcSheet />}{modal.type === 'notif-prefs' && <NotificationPrefsSheet />}{modal.type === 'blocker-health' && <BlockerHealthSheet />}{modal.type === 'insight-share' && <InsightShareSheet />}{modal.type === 'circle' && <CircleSheet />}{modal.type === 'link-google' && <LinkGoogleSheet />}{modal.type === 'confirm-alarm-delete' && <AlarmDeleteConfirm />}{modal.type === 'delete-account' && <DeleteAccountConfirm />}{modal.type === 'review-access' && <ReviewAccessSheet />}{modal.type === 'sedekah-thanks' && <SedekahThanksSheet />}
     {modal.type === 'info' && <View style={s.body}><View style={s.verseIcon}><Art name="information-circle-outline" size={49} /></View><T muted size={15}>{modal.message}</T>{modal.action && <Button testID="info-action-button" title={modal.actionTitle} icon="open-outline" variant="secondary" onPress={() => { setModal(null); modal.action(); }} />}<Button testID="info-dismiss-button" title={t('common.ok')} onPress={() => setModal(null)} /></View>}
     {modal.type === 'logout' && <View style={s.body}><T muted>{t('ui3.overlay.logoutBody')}</T><Button testID="logout-confirm-button" title={t('ui3.overlay.logoutConfirm')} variant="danger" onPress={logout} /><Button testID="logout-cancel-button" title={t('ui3.overlay.logoutStay')} variant="secondary" onPress={() => setModal(null)} /></View>}
   </>;
