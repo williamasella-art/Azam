@@ -111,15 +111,15 @@ export function ProOffer() {
         </View>)}</Animated.View>
         <Animated.View entering={ENTER(2)} style={{ gap: 10 }}>
           <Tap testID="offer-plan-annual" onPress={() => setPlan('annual')} style={[st.plan, plan === 'annual' && st.planOn]} accessibilityRole="radio" accessibilityState={{ selected: plan === 'annual' }}>
-            {pricing.savePercent != null && <View style={st.saveTag}><T size={10} weight="800" color={STORY.goldInk}>{t('ui9.offer.save', { n: pricing.savePercent })}</T></View>}
+            {/* The one gold label on the page, so the yearly plan (preselected) reads as the clear choice. */}
+            <View testID="offer-best-tag" style={st.saveTag}><T size={10} weight="800" color={STORY.goldInk}>{pricing.savePercent != null ? `${t('pro.best')} · ${t('ui9.offer.save', { n: pricing.savePercent })}` : t('pro.best')}</T></View>
             <View style={[st.radio, plan === 'annual' && st.radioOn]}>{plan === 'annual' && <View style={st.radioDot} />}</View>
             <View style={{ flex: 1 }}><T size={15} weight="800" color={STORY.ink}>{t('pro.yearly')}</T><T size={11} color={STORY.muted}>{annualLine}</T></View>
             {pricing.annual?.perMonth && <View style={{ alignItems: 'flex-end' }}><T size={16} weight="800" color={STORY.ink}>{pricing.annual.perMonth}</T><T size={10} color={STORY.muted}>{t('ui9.offer.perMonth')}</T></View>}
           </Tap>
           {pricing.semiannual && <Tap testID="offer-plan-semiannual" onPress={() => setPlan('semiannual')} style={[st.plan, plan === 'semiannual' && st.planOn]} accessibilityRole="radio" accessibilityState={{ selected: plan === 'semiannual' }}>
-            {pricing.semiSavePercent != null && <View style={st.saveTag}><T size={10} weight="800" color={STORY.goldInk}>{t('ui9.offer.save', { n: pricing.semiSavePercent })}</T></View>}
             <View style={[st.radio, plan === 'semiannual' && st.radioOn]}>{plan === 'semiannual' && <View style={st.radioDot} />}</View>
-            <View style={{ flex: 1 }}><T size={15} weight="800" color={STORY.ink}>{t('ui9.pro.semi')}</T><T size={11} color={STORY.muted}>{t('ui9.offer.semiLine', { price: pricing.semiannual.price })}</T></View>
+            <View style={{ flex: 1 }}><T size={15} weight="800" color={STORY.ink}>{t('ui9.pro.semi')}</T><T size={11} color={STORY.muted}>{t('ui9.offer.semiLine', { price: pricing.semiannual.price })}{pricing.semiSavePercent != null ? ` · ${t('ui9.pro.save', { n: pricing.semiSavePercent })}` : ''}</T></View>
             {pricing.semiannual.perMonth && <View style={{ alignItems: 'flex-end' }}><T size={16} weight="800" color={STORY.ink}>{pricing.semiannual.perMonth}</T><T size={10} color={STORY.muted}>{t('ui9.offer.perMonth')}</T></View>}
           </Tap>}
           <Tap testID="offer-plan-monthly" onPress={() => setPlan('monthly')} style={[st.plan, plan === 'monthly' && st.planOn]} accessibilityRole="radio" accessibilityState={{ selected: plan === 'monthly' }}>

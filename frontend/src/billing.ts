@@ -5,6 +5,7 @@ import { translate } from './i18n';
 import { storage } from './utils/storage';
 import { proUserKey, type ProEntitlement } from './pro';
 import { GIFT_OFFER_ID } from './pro-offer';
+import { forgetCheckout, rememberCheckout, reportConversion } from './meta-events';
 import { playBilling, type BillingOffer, type BillingPlan, type BillingPurchase } from '../modules/azam-billing/src';
 
 export type BillingState = 'idle' | 'checkout' | 'pending' | 'verifying' | 'retry' | 'error';
@@ -53,6 +54,7 @@ export function useBilling(user: { user_id: string; guest?: boolean } | null,
         await storage.secureSet(pendingKey(userId), [...new Set([...await pendingTokens(userId), purchase.purchaseToken])] as any);
         const entitlement = await api<ProEntitlement>('/billing/verify', { purchase_token: purchase.purchaseToken }, 'POST', 30000, { fresh: true });
         await accept(entitlement, userId);
+        void reportConversion(entitlement, purchase.purchaseToken);
         if (owner.current === userId) {
           const remaining = (await pendingTokens(userId)).filter(token => token !== purchase.purchaseToken);
           await storage.secureSet(pendingKey(userId), remaining as any);
@@ -119,11 +121,15 @@ export function useBilling(user: { user_id: string; guest?: boolean } | null,
       if (!offer) throw new Error(translate('ui3.billing.noOffer'));
       if (current && current.accountId && current.accountId !== preparation.obfuscated_account_id) throw new Error(translate('ui3.billing.otherAccount'));
       if (owner.current !== userId) return;
+      // Ad measurement only (no-op without a Meta App ID): the first-year price for the welcome gift.
+      rememberCheckout({ plan, currency: offer.currency,
+        priceMicros: offer.offerId === GIFT_OFFER_ID && offer.introPriceMicros ? offer.introPriceMicros : offer.priceMicros });
       const result = await playBilling.purchase(offer, preparation.obfuscated_account_id, current?.purchaseToken || null);
       if (owner.current !== userId) return;
-      if (result.code === 1) { setState('idle'); busy.current = false; }
+      if (result.code === 1) { forgetCheckout(); setState('idle'); busy.current = false; }
       // OK only means checkout launched, not payment completed. Callback grants nothing itself.
     } catch (cause: any) {
+      forgetCheckout();
       if (owner.current === userId) { busy.current = false; setState('error'); setError(cause.message); }
       throw cause;
     }
@@ -136,8 +142,8 @@ export function useBilling(user: { user_id: string; guest?: boolean } | null,
     const listener = playBilling.subscribe(event => {
       if (owner.current !== userId) return;
       busy.current = false;
-      if (event.code === 1) { setState('idle'); return; }
-      if (event.code !== 0) { setState('error'); setError(translate('ui3.billing.payFailed')); return; }
+      if (event.code === 1) { forgetCheckout(); setState('idle'); return; }
+      if (event.code !== 0) { forgetCheckout(); setState('error'); setError(translate('ui3.billing.payFailed')); return; }
       for (const purchase of event.purchases) void verify(purchase, userId);
     });
     let lastRestore = 0;

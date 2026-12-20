@@ -53,6 +53,8 @@ test('account cache keys obey SecureStore rules without collisions', () => {
 
 const billing = loadTs('src/billing.ts', {
   'react-native': {}, './api': {}, './utils/storage': {}, '../modules/azam-billing/src': {},
+  // Ad events have their own tests (test-meta-events); here they are inert.
+  './meta-events': { rememberCheckout() {}, forgetCheckout() {}, reportConversion: async () => {} },
 });
 const base = { productId: 'azam_pro', basePlanId: 'monthly', offerId: null, offerToken: 'base', trialDays: 0 };
 const trial = { ...base, offerId: 'trial-monthly-3d', offerToken: 'trial', trialDays: 3 };
