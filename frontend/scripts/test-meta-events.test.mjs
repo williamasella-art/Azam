@@ -164,3 +164,16 @@ test('the native Meta SDK is linked on Android only with the keys, and never on 
   assert.match(read('react-native.config.js'), same, 'same rule as app.config.ts');
   assert.deepEqual(JSON.parse(read('package.json')).expo.autolinking.ios.exclude, ['react-native-fbsdk-next']);
 });
+
+test('Settings tells users about Meta only in builds that send to Meta, in every language', () => {
+  const settings = read('src/screens/Settings.tsx');
+  assert.match(settings, /message: metaEnabled \? t\('ui9\.ads\.meta'\) : t\('ui2\.settings\.adsMsg'\)/);
+  assert.match(settings, /metaEnabled \? `\$\{t\('ui2\.settings\.privacyMsg'\)\}\\n\\n\$\{t\('ui9\.privacy\.meta'\)\}`/);
+  const strings = read('src/i18n-ui6.ts');
+  for (const key of ['ui9.privacy.meta', 'ui9.ads.meta']) {
+    assert.equal(strings.split(`"${key}":`).length - 1, 4, `${key} in id, en, ms and ar`);
+  }
+  const privacy = [...strings.matchAll(/"ui9\.privacy\.meta": ("(?:[^"\\]|\\.)*")/g)].map(match => JSON.parse(match[1]));
+  for (const text of privacy) assert.match(text, /Meta SDK/);
+  assert.match(privacy[0], /tidak pernah dikirim/, 'says what is never sent');
+});

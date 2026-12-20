@@ -15,6 +15,7 @@ import { LANGUAGES, useI18n } from '@/src/i18n';
 import { METHOD_LABEL, type ResolvedCalc } from '@/src/prayer-method';
 import { hasPro, trialInfo } from '@/src/pro';
 import { selectBillingOffer } from '@/src/billing';
+import { metaEnabled } from '@/src/meta-events';
 import { billingText } from '@/src/billingText';
 import { TrialTimeline } from '@/src/components/GrowthCards';
 import { prayerTutorialText } from '@/src/prayerTutorialText';
@@ -277,13 +278,13 @@ export function Settings() {
       <SettingRow testID="settings-ambient-button" icon="rainy-outline" title={t('settings.ambient')} value={t('settings.ambientValue', { r: Math.round(settings.rain_volume * 100), c: Math.round(settings.cat_volume * 100) })} onPress={() => setModal({ type: 'ambient' })} />
       <SettingRow testID="settings-widget-button" icon="grid-outline" title={t('settings.widget')} value={t('ui5.widget.settingsValue')} onPress={() => setModal({ type: 'widget-preview', title: t('ui5.widget.sheetTitle') })} />
       {Platform.OS === 'android' && <SettingRow testID="settings-lock-verse-button" icon="phone-portrait-outline" title={t('ui10.lv.title')} value={t('ui10.lv.row')} onPress={() => setModal({ type: 'lock-verse', title: t('ui10.lv.title') })} />}
-      <SettingRow testID="settings-ads-button" icon="megaphone-outline" title={t('settings.ads')} value={t('settings.adsSub')} onPress={() => setModal({ type: 'info', title: t('ui2.settings.adsTitle'), message: t('ui2.settings.adsMsg') })} />
+      <SettingRow testID="settings-ads-button" icon="megaphone-outline" title={t('settings.ads')} value={t('settings.adsSub')} onPress={() => setModal({ type: 'info', title: t('ui2.settings.adsTitle'), message: metaEnabled ? t('ui9.ads.meta') : t('ui2.settings.adsMsg') })} />
     </Card></View>
     <View style={s.group}><Section title={t('settings.about')} /><Card style={s.groupCard}>
       <SettingRow testID="settings-guide-button" icon="play-circle-outline" title={t('settings.guide')} onPress={() => setShowIntro(true)} />
       <SettingRow testID="settings-checkin-guide-button" icon="hand-left-outline" title={guideText.replay}
         value={guideText.replayHint} onPress={requestCheckinTutorial} />
-      <SettingRow testID="settings-privacy-button" icon="privacy" title={t('settings.privacy')} onPress={() => setModal({ type: 'info', title: t('ui2.settings.privacyTitle'), message: t('ui2.settings.privacyMsg') })} />
+      <SettingRow testID="settings-privacy-button" icon="privacy" title={t('settings.privacy')} onPress={() => setModal({ type: 'info', title: t('ui2.settings.privacyTitle'), message: metaEnabled ? `${t('ui2.settings.privacyMsg')}\n\n${t('ui9.privacy.meta')}` : t('ui2.settings.privacyMsg') })} />
       <SettingRow testID="settings-credits-button" icon="information-circle" title={t('ui9.credit.title')} onPress={() => setModal({ type: 'info', title: t('ui9.credit.title'), message: t('ui9.credit.msg') })} />
       <SettingRow testID="settings-version-button" icon="information-circle-outline" title={t('settings.version')} value={t('settings.versionSub')} onPress={() => setModal({ type: 'info', title: t('ui2.settings.versionTitle'), message: t('ui2.settings.versionMsg') })} />
     </Card></View>
