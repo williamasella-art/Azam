@@ -46,5 +46,9 @@ export default {
     eas: { projectId: '319c103f-410c-485c-aae8-4e78612fd974' },
   },
   ios: { ...app.expo.ios, infoPlist: { NSLocationWhenInUseUsageDescription: 'Temukan jadwal salat dan arah kiblat Anda.', NSMotionUsageDescription: 'Azam menggunakan sensor gerak perangkat untuk mengarahkan kompas Kiblat.', NSCameraUsageDescription: 'Ambil selfie untuk kartu story salatmu', NSPhotoLibraryUsageDescription: 'Pilih foto untuk kartu story salatmu' }, entitlements: { 'com.apple.security.application-groups': ['group.com.emergent.qurandaily.fst79v'] } },
-  android: { ...app.expo.android, ...(googleServicesFile ? { googleServicesFile } : {}), permissions: ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'POST_NOTIFICATIONS', 'CAMERA', 'READ_MEDIA_IMAGES', 'SCHEDULE_EXACT_ALARM', 'USE_EXACT_ALARM', 'RECEIVE_BOOT_COMPLETED', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_MEDIA_PLAYBACK', 'VIBRATE', 'com.android.alarm.permission.SET_ALARM'] },
+  android: { ...app.expo.android, ...(googleServicesFile ? { googleServicesFile } : {}),
+    // Google Play policy: photos come through the system photo picker (no READ_MEDIA_IMAGES); the step counter
+    // permission expo-sensors adds and the overlay permission are never used (the blocker draws an accessibility overlay).
+    blockedPermissions: ['android.permission.ACTIVITY_RECOGNITION', 'android.permission.READ_MEDIA_IMAGES', 'android.permission.READ_MEDIA_VIDEO', 'android.permission.SYSTEM_ALERT_WINDOW'],
+    permissions: ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'POST_NOTIFICATIONS', 'CAMERA', 'SCHEDULE_EXACT_ALARM', 'USE_EXACT_ALARM', 'RECEIVE_BOOT_COMPLETED', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_MEDIA_PLAYBACK', 'VIBRATE', 'com.android.alarm.permission.SET_ALARM'] },
 };

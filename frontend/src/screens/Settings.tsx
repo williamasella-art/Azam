@@ -114,7 +114,8 @@ function ProfilePhoto() {
     if (busy) return;
     if (user.guest) { requireGoogle(); return; }
     const ImagePicker = await import('expo-image-picker');
-    if (Platform.OS !== 'web') {
+    // Android uses the system photo picker, which needs no permission; only iOS asks for photo access.
+    if (Platform.OS === 'ios') {
       let permission = await ImagePicker.getMediaLibraryPermissionsAsync();
       if (!permission.granted && permission.canAskAgain) permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) { setModal({ type: 'info', title: t('settings.changePhoto'), message: t('settings.photoPermission'), actionTitle: t('settings.openSettings'), action: () => Linking.openSettings() }); return; }

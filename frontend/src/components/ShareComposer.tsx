@@ -68,7 +68,8 @@ export function ShareComposer() {
     try {
       const ask = camera ? ImagePicker.requestCameraPermissionsAsync : ImagePicker.requestMediaLibraryPermissionsAsync;
       const check = camera ? ImagePicker.getCameraPermissionsAsync : ImagePicker.getMediaLibraryPermissionsAsync;
-      if (Platform.OS !== 'web') {
+      // Android picks photos through the system photo picker, which needs no permission.
+      if (Platform.OS !== 'web' && (camera || Platform.OS === 'ios')) {
         let permission = await check();
         if (!permission.granted && permission.canAskAgain) permission = await ask();
         if (!permission.granted) { setBlocked(!permission.canAskAgain); notify(camera ? t('ui3.share.cameraPermission') : t('settings.photoPermission')); return; }
