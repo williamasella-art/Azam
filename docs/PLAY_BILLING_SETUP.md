@@ -90,6 +90,15 @@ Gunakan service account khusus ini, bukan file Firebase `google-services.json` a
 
 Di Play Console tingkat akun developer, buka **Pengguna dan izin** → **Undang pengguna baru**, lalu masukkan `azam-play-billing@azam-play-billing.iam.gserviceaccount.com`. Batasi akses aplikasi ke Azam. Berikan izin melihat data keuangan/pesanan/tanggapan survei pembatalan dan mengelola pesanan/langganan. Simpan/undang pengguna tersebut. Developer API tidak lagi mengharuskan penautan lama akun developer dengan project Cloud.
 
+### Tanpa file kunci: backend di Cloud Run
+
+Di Cloud Run, langkah 3 (membuat dan mengunduh JSON) **tidak diperlukan**. Backend memakai identitas bawaan layanan (Application Default Credentials):
+
+- Jalankan layanan sebagai service account yang sudah diundang di Play Console: `gcloud run deploy … --service-account azam-play-billing@azam-play-billing.iam.gserviceaccount.com`.
+- Biarkan `PLAY_SERVICE_ACCOUNT_JSON`, `FIREBASE_CLIENT_EMAIL`, dan `FIREBASE_PRIVATE_KEY` **kosong**. Isi `FIREBASE_PROJECT_ID` dengan project Firebase yang login Google-nya dipakai aplikasi (sekarang `azam-play-billing`).
+- Bila salah satu nilai kunci diisi, backend tetap memakai kunci tersebut. Jalur Vercel di bawah tidak berubah.
+- `setup_play_billing.py check` masih mengharapkan JSON, jadi gunakan hanya untuk jalur Vercel. Di Cloud Run, periksa dengan pembelian license tester.
+
 ## 4. Import kredensial dan periksa akses
 
 ```powershell

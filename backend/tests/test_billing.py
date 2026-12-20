@@ -506,3 +506,64 @@ def test_guest_session_slides_while_the_app_is_used(service, monkeypatch, guest,
     monkeypatch.setattr(server, 'db', service.db)
     assert asyncio.run(server.current_user('Bearer tok'))['user_id'] == 'device'
     assert (service.db.sessions.rows[0]['expires_at'] > now + timedelta(days=80)) is slides
+
+
+def _service_account_info():
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    return {'type': 'service_account', 'project_id': 'azam-play-billing',
+            'client_email': 'azam-play-billing@azam-play-billing.iam.gserviceaccount.com',
+            'token_uri': 'https://oauth2.googleapis.com/token',
+            'private_key': key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                             serialization.NoEncryption()).decode()}
+
+
+def test_play_credentials_prefer_a_configured_key(monkeypatch):
+    info = _service_account_info()
+    monkeypatch.setenv('PLAY_SERVICE_ACCOUNT_JSON', json.dumps(info))
+    monkeypatch.setattr(billing.google.auth, 'default', lambda **_: pytest.fail('runtime identity must not be used'))
+    credentials = billing.play_credentials()
+    assert credentials.service_account_email == info['client_email']
+    assert credentials.scopes == billing.PLAY_SCOPES
+
+
+def test_play_credentials_without_a_key_use_the_runtime_identity(monkeypatch):
+    # Cloud Run: the service runs as the account Play Console invited, so no key file exists.
+    monkeypatch.delenv('PLAY_SERVICE_ACCOUNT_JSON', raising=False)
+    runtime = object()
+    calls = []
+    monkeypatch.setattr(billing.google.auth, 'default',
+                        lambda **kwargs: calls.append(kwargs) or (runtime, 'azam-play-billing'))
+    assert billing.play_credentials() is runtime
+    assert calls == [{'scopes': billing.PLAY_SCOPES}]
+
+
+def test_gateway_authorizes_with_the_runtime_identity(monkeypatch):
+    monkeypatch.setenv('PLAY_SERVICE_ACCOUNT_JSON', '  ')
+    runtime = SimpleNamespace(valid=False, token=None)
+    runtime.refresh = lambda _request: setattr(runtime, 'token', 'runtime-token') or setattr(runtime, 'valid', True)
+    monkeypatch.setattr(billing.google.auth, 'default', lambda **_: (runtime, None))
+    gateway = billing.PlayGateway(None)
+    assert asyncio.run(gateway.authorization()) == {'Authorization': 'Bearer runtime-token'}
+    # Cached: a second call neither looks the identity up again nor refreshes a valid token.
+    monkeypatch.setattr(billing.google.auth, 'default', lambda **_: pytest.fail('looked up twice'))
+    assert asyncio.run(gateway.authorization()) == {'Authorization': 'Bearer runtime-token'}
+
+
+def test_gateway_without_any_identity_is_a_clean_503(monkeypatch):
+    from google.auth.exceptions import DefaultCredentialsError
+    monkeypatch.delenv('PLAY_SERVICE_ACCOUNT_JSON', raising=False)
+    def missing(**_):
+        raise DefaultCredentialsError('no identity on this machine')
+    monkeypatch.setattr(billing.google.auth, 'default', missing)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(billing.PlayGateway(None).authorization())
+    assert error.value.status_code == 503 and 'no identity' not in error.value.detail
+
+
+def test_ready_without_a_key_but_rejects_a_broken_one(service, monkeypatch):
+    monkeypatch.delenv('PLAY_SERVICE_ACCOUNT_JSON', raising=False)
+    service.require_ready()
+    monkeypatch.setenv('PLAY_SERVICE_ACCOUNT_JSON', '{not json')
+    with pytest.raises(HTTPException) as error:
+        service.require_ready()
+    assert error.value.status_code == 503

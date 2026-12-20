@@ -22,6 +22,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from fastapi import HTTPException
 from fastapi.concurrency import run_in_threadpool
+import google.auth
 from google.auth.transport.requests import Request as GoogleRequest
 from google.oauth2 import id_token, service_account
 from pymongo.errors import DuplicateKeyError
@@ -182,6 +183,24 @@ def sign_entitlement(user_id, entitlement):
     return f'{message}.{base64.urlsafe_b64encode(signature).rstrip(b"=").decode()}'
 
 
+PLAY_SCOPES = ['https://www.googleapis.com/auth/androidpublisher']
+
+
+def play_credentials():
+    """Credentials for the Play Developer API.
+
+    A service-account key in PLAY_SERVICE_ACCOUNT_JSON is used when present. Without one the
+    server uses its own runtime identity (Application Default Credentials): on Cloud Run that is
+    the service account the service runs as, which Play Console must have invited. No key file
+    then exists anywhere.
+    """
+    raw = os.environ.get('PLAY_SERVICE_ACCOUNT_JSON', '').strip()
+    if raw:
+        return service_account.Credentials.from_service_account_info(json.loads(raw), scopes=PLAY_SCOPES)
+    credentials, _project = google.auth.default(scopes=PLAY_SCOPES)
+    return credentials
+
+
 class PlayGateway:
     def __init__(self, http):
         self.http = http
@@ -192,9 +211,8 @@ class PlayGateway:
         try:
             async with self._auth_lock:
                 if self._credentials is None:
-                    info = json.loads(os.environ['PLAY_SERVICE_ACCOUNT_JSON'])
-                    self._credentials = service_account.Credentials.from_service_account_info(
-                        info, scopes=['https://www.googleapis.com/auth/androidpublisher'])
+                    # google.auth.default may probe the metadata server, so keep it off the event loop.
+                    self._credentials = await run_in_threadpool(play_credentials)
                 if not self._credentials.valid:
                     await run_in_threadpool(self._credentials.refresh, TimedGoogleRequest())
             return {'Authorization': f'Bearer {self._credentials.token}'}
@@ -246,7 +264,10 @@ class BillingService:
             raise HTTPException(503, 'Pembayaran Google Play belum diaktifkan.')
         try:
             Fernet(os.environ['PLAY_TOKEN_ENCRYPTION_KEY'].encode())
-            json.loads(os.environ['PLAY_SERVICE_ACCOUNT_JSON'])
+            # A key is optional (see play_credentials), but one that is set must at least parse.
+            raw_account = os.environ.get('PLAY_SERVICE_ACCOUNT_JSON', '').strip()
+            if raw_account:
+                json.loads(raw_account)
             account_id('configuration-check')
             if signing_key() is None:
                 raise ValueError('offline signing key required')

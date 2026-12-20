@@ -25,23 +25,28 @@ def _firebase_app():
     project_id = os.environ.get('FIREBASE_PROJECT_ID', '').strip()
     client_email = os.environ.get('FIREBASE_CLIENT_EMAIL', '').strip()
     private_key = os.environ.get('FIREBASE_PRIVATE_KEY', '').replace('\\n', '\n').strip()
-    if not project_id or not client_email or not private_key:
+    # The key pair is optional, but half of one is a configuration mistake.
+    if not project_id or bool(client_email) != bool(private_key):
         raise FirebaseAuthError('Layanan login Google belum dikonfigurasi di server.')
 
     try:
         return firebase_admin.get_app()
     except ValueError:
         try:
-            return firebase_admin.initialize_app(
-                credentials.Certificate({
+            if private_key:
+                credential = credentials.Certificate({
                     'type': 'service_account',
                     'project_id': project_id,
                     'client_email': client_email,
                     'private_key': private_key,
                     'token_uri': 'https://oauth2.googleapis.com/token',
-                }),
-                {'projectId': project_id},
-            )
+                })
+            else:
+                # No key: use the runtime's own identity (Cloud Run's service account via
+                # Application Default Credentials). Checking an ID token only needs the
+                # project id and Google's public keys, so no key file has to exist.
+                credential = credentials.ApplicationDefault()
+            return firebase_admin.initialize_app(credential, {'projectId': project_id})
         except Exception as exc:
             raise FirebaseAuthError('Layanan login Google belum dikonfigurasi di server.') from exc
 
@@ -54,10 +59,14 @@ def verify_google_id_token(id_token: str) -> dict[str, Any]:
 
     try:
         from firebase_admin import auth
+        from google.auth.exceptions import DefaultCredentialsError
 
         decoded = auth.verify_id_token(id_token, app=_firebase_app())
     except FirebaseAuthError:
         raise
+    except DefaultCredentialsError as exc:
+        # No key and no runtime identity (e.g. a local machine): a server problem, not the user's token.
+        raise FirebaseAuthError('Layanan login Google belum dikonfigurasi di server.') from exc
     except Exception as exc:
         raise FirebaseAuthError('Login Google kedaluwarsa atau tidak valid.') from exc
 
