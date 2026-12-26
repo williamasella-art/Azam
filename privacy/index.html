@@ -14,7 +14,7 @@
     <img src="../assets/icon.png" alt="">
     <div>
       <h1>Kebijakan Privasi Azam</h1>
-      <p>Pengingat salat &amp; pemblokir aplikasi · Berlaku sejak 21 Desember 2026</p>
+      <p>Pengingat salat &amp; pemblokir aplikasi · Berlaku sejak 26 Desember 2026</p>
     </div>
   </div>
   <div class="wrap lang"><a href="#id">Bahasa Indonesia</a><a href="#en">English</a><a href="../hapus-akun/">Hapus akun &amp; data</a></div>
@@ -32,6 +32,7 @@
     <tr><td>Aplikasi yang Anda pilih untuk dijeda</td><td>Pemblokir saat azan</td><td>HP Anda, pengaturan di server Azam</td></tr>
     <tr><td>Rekaman suara dzikir</td><td>Alarm</td><td>Hanya di HP Anda</td></tr>
     <tr><td>Status langganan Pro</td><td>Membuka fitur Pro</td><td>Google Play, server Azam</td></tr>
+    <tr><td>Pembelian Pro lewat web (email &amp; data pembayaran)</td><td>Memproses pembayaran, membuka fitur Pro</td><td>Midtrans, server Azam</td></tr>
     <tr><td>ID iklan &amp; peristiwa pemasangan/langganan</td><td>Mengukur iklan Azam sendiri</td><td>Meta (hanya versi yang memakai Meta SDK)</td></tr>
   </table>
 
@@ -58,7 +59,9 @@
   <h3>Lingkaran (Prayer Circle)</h3>
   <p>Bila Anda bergabung dengan Lingkaran, anggotanya melihat nama depan Anda dan jumlah salat yang Anda catat hari ini. "Colekan" mengirim notifikasi berisi nama depan Anda ke anggota yang Anda colek.</p>
   <h3>Pembayaran</h3>
-  <p>Langganan Pro diproses sepenuhnya oleh Google Play. Kami menyimpan token pembelian yang dienkripsi, status, paket, dan tanggal berakhir untuk memeriksa akses Pro. Kami tidak menerima data kartu atau metode pembayaran Anda.</p>
+  <p>Langganan yang dibeli di dalam aplikasi diproses oleh Google Play. Kami menyimpan token pembelian yang dienkripsi, status, paket, dan tanggal berakhir untuk memeriksa akses Pro.</p>
+  <p>Azam Pro yang dibeli lewat web diproses oleh Midtrans, yang menerima alamat email dan jumlah pembayaran Anda. Kami menyimpan email, nomor pembelian, jumlah, jenis pembayaran (misalnya QRIS), status, dan tanggalnya. Bila Pro dipindahkan ke email lain, kedua email itu tercatat. Untuk mencegah penyalahgunaan, alamat IP saat membeli disimpan sebagai kode yang tidak bisa dibaca langsung, paling lama sekitar 2 jam.</p>
+  <p>Di kedua cara itu, kami tidak menerima nomor kartu atau rekening Anda.</p>
   <h3>Pengukuran iklan (Meta)</h3>
   <p>Versi Azam yang memasang iklan di Facebook dan Instagram memakai Meta SDK untuk mengukur hasil iklan tersebut. Meta menerima kapan aplikasi dipasang dan dibuka, kapan uji coba atau langganan Pro dimulai (paket dan harga), ID iklan, dan info dasar perangkat (model, versi Android, bahasa). Catatan salat, lokasi, dan pemakaian aplikasi tidak pernah dikirim ke Meta. Anda bisa mereset atau menghapus ID iklan di Pengaturan HP → Google → Iklan. Bagian ini juga tertulis di Azam → Pengaturan → Privasi &amp; sumber data, dan hanya berlaku bila versi Anda memakai Meta SDK.</p>
   <h3>Konten Al-Qur'an dan audio</h3>
@@ -67,7 +70,8 @@
   <h2>2. Pihak yang menerima data</h2>
   <ul>
     <li><strong>Server Azam</strong> dan penyedia infrastrukturnya (hosting cloud dan database MongoDB), untuk menyimpan akun dan data Anda.</li>
-    <li><strong>Google</strong>: Firebase Authentication (login Google), Firebase Cloud Messaging (notifikasi), Google Play (pembayaran), dan layanan pengenalan suara HP bila Anda memakainya.</li>
+    <li><strong>Google</strong>: Firebase Authentication (login Google), Firebase Cloud Messaging (notifikasi), Google Play (pembayaran di dalam aplikasi), dan layanan pengenalan suara HP bila Anda memakainya.</li>
+    <li><strong>Midtrans</strong>, hanya bila Anda membeli Azam Pro lewat web.</li>
     <li><strong>AlAdhan</strong> (jadwal salat, menerima koordinat yang dibulatkan) dan <strong>EQuran.id / alquran.cloud</strong> (konten Al-Qur'an).</li>
     <li><strong>Penyedia relai notifikasi</strong> yang dipakai server Azam.</li>
     <li><strong>Meta</strong>, hanya pada versi yang memakai Meta SDK, seperti dijelaskan di atas.</li>
@@ -75,10 +79,10 @@
   <p>Kami tidak menjual data Anda dan tidak membagikannya untuk iklan pihak lain. Kami dapat mengungkapkan data bila diwajibkan oleh hukum.</p>
 
   <h2>3. Keamanan dan masa simpan</h2>
-  <p>Data dikirim lewat HTTPS. Token pembelian disimpan terenkripsi. Sesi login berakhir sendiri: akun Google setelah 7 hari, akun tamu setelah 90 hari tanpa dipakai. Data akun disimpan selama akun Anda ada, sampai Anda menghapusnya.</p>
+  <p>Data dikirim lewat HTTPS. Token pembelian disimpan terenkripsi. Sesi login berakhir sendiri setelah 90 hari tanpa dipakai, untuk akun Google maupun tamu. Data akun disimpan selama akun Anda ada, sampai Anda menghapusnya.</p>
 
   <h2>4. Menghapus akun dan data</h2>
-  <p>Buka <strong>Azam → Pengaturan → Hapus akun &amp; data</strong>. Akun dan semua datanya dihapus dari server saat itu juga: profil, foto, catatan salat, sunnah, mode uzur, alarm, bookmark, pengaturan pemblokir, sesi, dan keanggotaan Lingkaran. Rekaman suara di HP itu ikut dihapus. Yang tetap disimpan hanyalah catatan langganan Google Play (token terenkripsi dan statusnya), agar langganan yang masih berjalan bisa dipulihkan ke akun baru. Langganan di Google Play tidak berhenti sendiri; batalkan di Google Play. Cara lain dan rinciannya ada di halaman <a href="../hapus-akun/">Hapus akun &amp; data</a>.</p>
+  <p>Buka <strong>Azam → Pengaturan → Hapus akun &amp; data</strong>. Akun dan semua datanya dihapus dari server saat itu juga: profil, foto, catatan salat, sunnah, mode uzur, alarm, bookmark, pengaturan pemblokir, sesi, dan keanggotaan Lingkaran. Rekaman suara di HP itu ikut dihapus. Yang tetap disimpan hanyalah catatan langganan Google Play (token terenkripsi dan statusnya) dan catatan pembelian lewat web, sebagai bukti pembayaran dan agar Pro yang masih berlaku bisa dibuka lagi. Langganan di Google Play tidak berhenti sendiri; batalkan di Google Play. Cara lain dan rinciannya ada di halaman <a href="../hapus-akun/">Hapus akun &amp; data</a>.</p>
 
   <h2>5. Anak-anak</h2>
   <p>Azam tidak ditujukan khusus untuk anak-anak. Bila Anda orang tua dan mengetahui anak Anda membuat akun tanpa izin, hubungi kami dan kami akan menghapusnya.</p>
@@ -92,7 +96,7 @@
 
 <section class="card" id="en" lang="en">
   <h2>Privacy Policy (English)</h2>
-  <p class="meta">Effective 21 December 2026. If the two versions differ, the Indonesian version above applies.</p>
+  <p class="meta">Effective 26 December 2026. If the two versions differ, the Indonesian version above applies.</p>
   <p>Azam ("we") is made by AzamPrayerDev. This policy explains what data the Azam Android app uses, why, and where it goes. We do not sell your data and the app shows no ads.</p>
 
   <h3>Account</h3>
@@ -117,7 +121,9 @@
   <h3>Prayer Circle</h3>
   <p>If you join a Circle, its members see your first name and how many prayers you logged today. A "nudge" sends a notification with your first name to the member you nudge.</p>
   <h3>Payments</h3>
-  <p>Pro subscriptions are handled entirely by Google Play. We store the encrypted purchase token, status, plan and expiry date to check Pro access. We never receive your card or payment method details.</p>
+  <p>Subscriptions bought in the app are handled by Google Play. We store the encrypted purchase token, status, plan and expiry date to check Pro access.</p>
+  <p>Azam Pro bought on the web is handled by Midtrans, which receives your email address and the amount. We store the email, order number, amount, payment type (for example QRIS), status and dates. If Pro is moved to another email, both emails are recorded. To prevent abuse, the IP address used to buy is kept as a code that cannot be read directly, for about 2 hours at most.</p>
+  <p>Either way, we never receive your card or bank account number.</p>
   <h3>Ad measurement (Meta)</h3>
   <p>Versions of Azam that advertise on Facebook and Instagram use the Meta SDK to measure those ads. Meta receives when the app is installed and opened, when a Pro trial or subscription starts (plan and price), the advertising ID, and basic device info (model, Android version, language). Prayer records, location and app usage are never sent to Meta. You can reset or delete your advertising ID in your phone's Settings → Google → Ads. This is also stated in Azam → Settings → Privacy &amp; data sources, and applies only if your version uses the Meta SDK.</p>
   <h3>Qur'an content and audio</h3>
@@ -126,7 +132,8 @@
   <h3>Who receives data</h3>
   <ul>
     <li><strong>The Azam server</strong> and its infrastructure providers (cloud hosting and MongoDB database), to store your account and data.</li>
-    <li><strong>Google</strong>: Firebase Authentication (Google sign-in), Firebase Cloud Messaging (notifications), Google Play (payments), and the phone's speech recognition when you use it.</li>
+    <li><strong>Google</strong>: Firebase Authentication (Google sign-in), Firebase Cloud Messaging (notifications), Google Play (in-app payments), and the phone's speech recognition when you use it.</li>
+    <li><strong>Midtrans</strong>, only if you buy Azam Pro on the web.</li>
     <li><strong>AlAdhan</strong> (prayer times, receives rounded coordinates) and <strong>EQuran.id / alquran.cloud</strong> (Qur'an content).</li>
     <li><strong>The notification relay</strong> used by the Azam server.</li>
     <li><strong>Meta</strong>, only in versions that use the Meta SDK, as described above.</li>
@@ -134,10 +141,10 @@
   <p>We do not sell your data or share it for other parties' advertising. We may disclose data where the law requires it.</p>
 
   <h3>Security and retention</h3>
-  <p>Data travels over HTTPS. Purchase tokens are stored encrypted. Sign-in sessions expire on their own: Google accounts after 7 days, guest accounts after 90 days unused. Account data is kept for as long as your account exists, until you delete it.</p>
+  <p>Data travels over HTTPS. Purchase tokens are stored encrypted. Sign-in sessions expire on their own after 90 days unused, for Google and guest accounts alike. Account data is kept for as long as your account exists, until you delete it.</p>
 
   <h3>Deleting your account and data</h3>
-  <p>Open <strong>Azam → Settings → Delete account &amp; data</strong>. The account and all its data are deleted from the server right away: profile, photo, prayer records, sunnah, excused-days mode, alarms, bookmarks, blocker settings, sessions and Circle memberships. Voice recordings on that phone are deleted too. Only the Google Play subscription record (encrypted token and its status) is kept, so a subscription that is still running can be restored to a new account. A Google Play subscription does not stop by itself; cancel it in Google Play. Other ways and details: <a href="../hapus-akun/#en">Delete account &amp; data</a>.</p>
+  <p>Open <strong>Azam → Settings → Delete account &amp; data</strong>. The account and all its data are deleted from the server right away: profile, photo, prayer records, sunnah, excused-days mode, alarms, bookmarks, blocker settings, sessions and Circle memberships. Voice recordings on that phone are deleted too. Only the Google Play subscription record (encrypted token and its status) and the record of a web purchase are kept, as proof of payment and so Pro that is still valid can be opened again. A Google Play subscription does not stop by itself; cancel it in Google Play. Other ways and details: <a href="../hapus-akun/#en">Delete account &amp; data</a>.</p>
 
   <h3>Children</h3>
   <p>Azam is not directed at children. If you are a parent and learn that your child created an account without your consent, contact us and we will delete it.</p>
